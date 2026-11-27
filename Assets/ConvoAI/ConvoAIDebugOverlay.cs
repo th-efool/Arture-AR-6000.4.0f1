@@ -19,6 +19,9 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 {
     public static ConvoAIDebugOverlay Instance { get; private set; }
 
+    /// <summary>Screen pixels the overlay occupies below the top of the safe area (0 when not drawn).</summary>
+    public static float TopInsetPixels { get; private set; }
+
     private const int MaxLogEntries = 60;
 
     private struct LogItem
@@ -233,8 +236,14 @@ public class ConvoAIDebugOverlay : MonoBehaviour
         _boundManager = null;
     }
 
+    private void OnDisable()
+    {
+        TopInsetPixels = 0f;
+    }
+
     private void OnDestroy()
     {
+        TopInsetPixels = 0f;
         UnbindManager();
         if (_micStreamer != null) _micStreamer.OnAudioChunk -= OnMicAudioChunk;
         if (Instance == this) Instance = null;
@@ -419,6 +428,9 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
     private void OnGUI()
     {
+        if (Arture.Procedures.PovCaptureService.IsCapturing)
+            return;
+
         float scale = Mathf.Clamp(Screen.dpi > 0 ? Screen.dpi / 160f : 1.5f, 1.0f, 2.5f);
         EnsureStyles(scale);
 
@@ -440,6 +452,7 @@ public class ConvoAIDebugOverlay : MonoBehaviour
             float totalW = speakBtnWidth + showBtnWidth + 10f;
 
             Rect minRect = new Rect(x, y, totalW + 12f, btnHeight + 12f);
+            TopInsetPixels = Mathf.Max(0f, minRect.yMax - (Screen.height - safe.yMax) + 8f);
             GUI.Box(minRect, GUIContent.none, _boxStyle);
 
             string btnText;
@@ -475,6 +488,7 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
         float height = Mathf.Min(Screen.height * 0.72f, 520f * scale);
         Rect panelRect = new Rect(x, y, width, height);
+        TopInsetPixels = Mathf.Max(0f, panelRect.yMax - (Screen.height - safe.yMax) + 8f);
         GUI.Box(panelRect, GUIContent.none, _boxStyle);
 
         GUILayout.BeginArea(new Rect(panelRect.x + 8f, panelRect.y + 6f, panelRect.width - 16f, panelRect.height - 12f));        // Top bar with Mode Toggle + Clear + Hide

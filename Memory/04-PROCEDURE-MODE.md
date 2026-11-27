@@ -1,0 +1,76 @@
+# 04 — Procedure / Operation Mode (guided multi-step jobs)
+
+> **Scope**: `Assets/Procedures/**`; the pinned-focus API in `Assets/Scripts/MachineInteraction.cs`; instruction providers in `Assets/ConvoAI/ConvoAIMicPermissionStarter.cs`; `TopInsetPixels` in `Assets/ConvoAI/ConvoAIDebugOverlay.cs`; `RealtimeConversationManager.SendUserImageAsync` / `SendContextAsync` / `HasToolsInFlight` / `SessionReady`.
+> **Update Rule**: if you change procedure states, tools, prompts, persistence, the upload contract or the HUD layouts, update this file.
+
+---
+
+## 1. Flow
+
+```text
+"How do I replace the seal?"
+  → model: search_knowledge_base + Machine_GetComponents → Procedure_Propose(title, steps[])
+  → ProcedureSession.Propose → pre-start card (editable title, estimate, steps, operator, source, snapshot-log switch)
+  → Start (button or "start") → Running: step i highlighted (MachineInteraction pinned focus) + HUD step header and list
+      "take log and proceed" / Log & next → POV snapshot (when logging is on) → CompleteCurrent → next step auto-presented
+      "go back" / "go to step N" / tap a row → GoTo
+      any question → answered normally (the transient answer covers the step highlight; the step comes back afterwards)
+      "what's that black thing" → capture_pov_snapshot → image added to the conversation → answer
+  → last step completed (or End confirmed) → Summary (end log, stats, thumbnails, sync status) → Done → Idle
+```
+
+The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is the single source of truth:
+`Idle → Proposed → Running → Summary → Idle`.
+- `Proposed → Idle`: Cancel/Dismiss.
+- `Running → Summary`: completed or cancelled.
+- A run interrupted by an app kill comes back as a **resume offer**, `Proposed` with `resumable` set. Discarding it closes the run as `Abandoned` and uploads it.
+
+---
+
+## 2. Files
+
+| File | Responsibility |
+| :--- | :--- |
+| `Core/ProcedureModels.cs` | Plan, step definitions, run log, step records, snapshots and transcript lines. Enums serialize as strings. |
+| `Core/ProcedureSession.cs` | All transitions and validation. `CommandResult` codes, e.g. `procedure_active`, `step_mismatch`. `Changed` events carry the `CommandOrigin`. |
+| `Core/ProcedurePlanParser.cs` | Converts `Procedure_Propose` arguments into a plan: clamps lengths, normalizes enums, resolves components, returns warnings. |
+| `Core/ProcedureRunStore.cs` | `persistentDataPath/procedure_runs/<runId>/run.json` plus `media/*.jpg`, written atomically. Also handles resume detection, abandon and housekeeping. |
+| `Core/*.asmdef` | `Arture.Procedures.Core` with `noEngineReferences`: no Unity APIs are allowed in the core. |
+| `Services/PovCaptureService.cs` | Captures a single frame with the HUD hidden. Single-flight; downsized JPEG, 1024 px at quality 72. `ExternalProvider` is the hook for headset passthrough cameras. |
+| `Services/ProcedureRunUploader.cs` | Uploads snapshots first, then the run, to arture-appsite. Retries every 45 s. Mutates the **live** run object when the run is on screen. |
+| `Runtime/ProcedureController.cs` | The only mutator, behind one `SemaphoreSlim` gate. Owns the tools, persistence, pinned focus, narration, reconnect recap, transcript, activity feed and knowledge record. `ProcedureBootstrap` adds it to the voice-assistant GameObject. |
+| `Runtime/ProcedurePrompt.cs` | Rules P1–P9, the live state block, the recap, the narration request and the tool schemas. |
+| `UI/*` | Procedural UGUI with no prefabs. `ProcedureHud` picks the layout. `ProcedureHudMobile` covers phone AR; `ProcedureHudSpatial` covers VR (world-space, lazy follow, XR ray and touch). Shared widgets live in `ProcedureWidgets.cs`, and the kit, icons and theme are generated at runtime. |
+| `Editor/ProcedureLayoutMenu.cs` | **Tools ▸ Arture ▸ Procedure Layout**: Auto, Mobile AR or Spatial (VR panels). |
+| `Tests/Editor/ProcedureCoreTests.cs` | EditMode tests for the state machine, parser and store. |
+
+---
+
+## 3. Hard invariants
+
+1. **One run at a time.** `Procedure_Propose` while a run is Proposed or Running returns `procedure_active`, and the open card is never replaced.
+2. **Single mutator and ordered commands.** UI and AI commands both go through `ProcedureController`'s gate. Step commands carry the step number the caller expects, so a duplicate "next" (tap plus voice) becomes `step_mismatch`, a silent no-op.
+3. **Narration ownership.**
+   - Voice tools: the model narrates in its own tool continuation, so the app sends no extra `response.create`.
+   - UI navigation: the controller schedules one narration request 0.6 s later. The newest request wins, it waits while tools are in flight, and it interrupts current speech.
+   - Voice commands cancel any pending UI narration.
+4. **Step highlight survives conversation.**
+   - The step is shown through `MachineInteraction.SetPinnedFocus`. User speech and the 12 s auto-clear never remove it.
+   - A Q&A answer covers it temporarily; `ClearAnswer` restores it.
+   - Component tours are refused while a step is pinned.
+   - The controller re-applies the focus every second if the machine was placed after the step started.
+5. **The vision tool sends the image item before the tool output.** `capture_pov_snapshot` awaits `SendUserImageAsync` inside its handler, so the model sees the image when it continues.
+6. **Snapshots never contain our UI.** `PovCaptureService.CaptureVisibilityChanged` disables both HUD layouts, and `ConvoAIDebugOverlay` skips `OnGUI` while `IsCapturing` is set. Visibility is restored in a `finally` block.
+7. **Persistence after every change**, written atomically; the transcript is saved at most every 5 s. A run left Running is offered for resume within 24 h, and closed as `Abandoned` after that.
+8. **Offline-first logging.** Ended runs stay on the device until the server accepts them. `local_only` means no backend is configured. The backend is idempotent: snapshots by `mediaId`, runs by `runId` with last-writer-wins on `updatedAtUtc`.
+9. **The views are pure renderers.** They render a full `ProcedureViewModel` on every change and never read the session directly, and the title input is never overwritten while focused.
+
+---
+
+## 4. Where to butt in
+
+- **Steps from your own SOP library instead of the AI**: build a `ProcedurePlan` and call `ProcedureController.Instance.Session.Propose(...)`. To go through the same gate, add a public method on the controller modeled on `ProposeAsync`.
+- **Headset passthrough snapshots** (Quest PCA, Android XR): set `PovCaptureService.ExternalProvider` to return a JPEG `PovFrame`.
+- **Layout**: set `ProcedureController.SetLayoutMode` or the PlayerPrefs key `arture.procedure.layout` (0 = auto, 1 = mobile, 2 = spatial). Auto selects spatial when an `XRDisplaySubsystem` is running.
+- **New voice commands**: add a spec in `ProcedurePrompt.AllSpecs`, a handler in `ProcedureController.RegisterTools`, and a rule line in `ProcedurePrompt.Rules`.
+- **Backend**: `POST /api/device/procedure-runs` and `POST /api/device/procedure-media` (arture-appsite, `x-arture-ingest-key`). The run JSON is the `ProcedureRunLog` serialized by Newtonsoft and wrapped as `{ "run": … }`.

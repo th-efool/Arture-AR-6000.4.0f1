@@ -178,6 +178,8 @@ public class MachineInteraction : MonoBehaviour
     [Preserve]
     public JObject Machine_StartComponentTour(JObject args)
     {
+        if (pinned != null)
+            return Error("A procedure step is being shown. Tours are unavailable until the procedure ends.");
         ClearAnswer();
         JObject inventory = Machine_GetComponents(args);
         if (inventory["components"] is not JArray all) return inventory;
@@ -379,7 +381,7 @@ public class MachineInteraction : MonoBehaviour
         }
 
         // Clear any previous highlight and label before applying the new selection
-        ClearAnswer();
+        ClearVisuals();
 
         selectedObject = selected.GameObjectRef;
         selectedRenderers = ResolveComponentRenderers(selectedObject);
@@ -514,7 +516,7 @@ public class MachineInteraction : MonoBehaviour
                 return Error($"Component '{componentName}' has no active GameObject reference.");
         }
 
-        ClearAnswer();
+        ClearVisuals();
         selectedObject = target != null ? target : gameObject;
         selectedRenderers = ResolveComponentRenderers(selectedObject);
         if (selectedRenderers.Length == 0)
@@ -692,6 +694,10 @@ public class MachineInteraction : MonoBehaviour
         if (!speaking)
             return;
 
+        // A pinned procedure step stays visible while the user talks; only transient answers clear.
+        if (showingPinned)
+            return;
+
         tourParts = null;
         // Guard against clearing a newly displayed answer if a late VAD event fires in the same frame/turn
         if (Application.isPlaying && (Time.unscaledTime - lastAnswerShownUnscaledTime) < 0.25f)
@@ -700,9 +706,126 @@ public class MachineInteraction : MonoBehaviour
         ClearAnswer();
     }
 
+    /// <summary>Clears the transient answer/message. A pinned procedure focus (if any) is shown again.</summary>
     public void ClearAnswer()
     {
+        ClearVisuals();
+        if (pinned != null && !applyingPinned)
+            ApplyPinned();
+    }
+
+    // ---------------------------------------------------------------- pinned focus (procedure steps)
+
+    private sealed class PinnedFocus
+    {
+        public string Component;
+        public string Header;
+        public string Body;
+        public string MessageType;
+        public string Direction;
+    }
+
+    private PinnedFocus pinned;
+    private bool applyingPinned;
+    private bool showingPinned;
+
+    /// <summary>True while a procedure step owns the persistent highlight.</summary>
+    public bool HasPinnedFocus => pinned != null;
+
+    /// <summary>
+    /// Shows a persistent focus (procedure step): component highlight + typed card (header + body).
+    /// Transient answers (Machine_ShowAnswer/ShowMessage) may cover it; it returns when they clear
+    /// (auto-clear timer, ClearAnswer). User speech and the auto-clear timer never remove it.
+    /// <paramref name="component"/> may be null/unknown: the card is then anchored above the whole machine.
+    /// </summary>
+    public JObject SetPinnedFocus(string component, string header, string body, string messageType, string direction)
+    {
+        pinned = new PinnedFocus
+        {
+            Component = string.IsNullOrWhiteSpace(component) ? null : component.Trim(),
+            Header = header ?? string.Empty,
+            Body = body ?? string.Empty,
+            MessageType = string.IsNullOrWhiteSpace(messageType) ? "info" : messageType.Trim(),
+            Direction = string.IsNullOrWhiteSpace(direction) ? "right" : direction.Trim()
+        };
+        return ApplyPinned();
+    }
+
+    /// <summary>Removes the pinned focus (procedure ended). Clears the visuals only if the pinned step is what is showing.</summary>
+    public void ClearPinnedFocus()
+    {
+        if (pinned == null)
+            return;
+        pinned = null;
+        if (showingPinned)
+            ClearVisuals();
+    }
+
+    /// <summary>Maps a spoken/model-supplied component name to this machine's exact identifier, or null.</summary>
+    public string ResolveComponentIdentifier(string requestedName)
+    {
+        if (string.IsNullOrWhiteSpace(requestedName))
+            return null;
+        if (profile == null)
+            profile = GetComponent<MachineProfile>();
+        if (profile == null || !Enum.IsDefined(typeof(MachineType), profile.MachineType))
+            return null;
+        try
+        {
+            Type enumType = MachineDefinitions.GetComponentEnumType(profile.MachineType);
+            return FindMatchingComponent(requestedName, enumType, out string canonical) != null ? canonical : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private JObject ApplyPinned()
+    {
+        if (pinned == null)
+            return Error("No pinned focus.");
+        if (!isActiveAndEnabled)
+            return Error("Machine interaction is disabled.");
+
+        applyingPinned = true;
+        try
+        {
+            string text = string.IsNullOrEmpty(pinned.Body) ? pinned.Header : pinned.Header + "\n" + pinned.Body;
+            WorldSpaceUI.TryParseMessageType(pinned.MessageType, out WorldSpaceMessageType type);
+            JObject result = null;
+
+            if (pinned.Component != null)
+            {
+                result = Machine_ShowAnswer(new JObject { ["component"] = pinned.Component, ["answer"] = pinned.Body });
+                if (activeLabel != null)
+                    activeLabel.ShowMessage(type, text, pinned.Direction);
+            }
+
+            if (result == null || !result.Value<bool>("ok"))
+            {
+                // No component, or it cannot be highlighted: anchor the card above the whole machine.
+                result = Machine_ShowMessage(new JObject
+                {
+                    ["type"] = pinned.MessageType,
+                    ["text"] = text,
+                    ["direction"] = pinned.Direction
+                });
+            }
+
+            showingPinned = selectedObject != null || activeLabel != null;
+            return result;
+        }
+        finally
+        {
+            applyingPinned = false;
+        }
+    }
+
+    private void ClearVisuals()
+    {
         tourParts = null;
+        showingPinned = false;
         if (activeLabel != null)
         {
             activeLabel.gameObject.SetActive(false);
@@ -1109,7 +1232,7 @@ public class MachineInteraction : MonoBehaviour
             if (tourIndex < tourParts.Count) ShowTourStep(tourParts, tourIndex);
             else ClearAnswer();
         }
-        else if (tourParts == null && autoClearSeconds > 0f && selectedObject != null && Time.unscaledTime - lastAnswerShownUnscaledTime > autoClearSeconds)
+        else if (tourParts == null && !showingPinned && autoClearSeconds > 0f && selectedObject != null && Time.unscaledTime - lastAnswerShownUnscaledTime > autoClearSeconds)
             ClearAnswer();
         UpdateLabel();
     }
@@ -1173,13 +1296,13 @@ public class MachineInteraction : MonoBehaviour
 
     private void OnDisable()
     {
-        ClearAnswer();
+        ClearVisuals();
         UnbindConversationEvents();
     }
 
     private void OnDestroy()
     {
-        ClearAnswer();
+        ClearVisuals();
         UnbindConversationEvents();
     }
 }

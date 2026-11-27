@@ -8,6 +8,7 @@ using NativeWebSocket;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OpenAI;
+using OpenAI.RAG;
 using UnityEngine;
 #if UNITY_ANDROID
 using UnityEngine.Android;
@@ -27,6 +28,38 @@ using UnityEngine.Android;
 public class ConvoAIMicPermissionStarter : MonoBehaviour
 {
     public static ConvoAIMicPermissionStarter Instance { get; private set; }
+
+    private static readonly List<Func<string>> InstructionProviders = new List<Func<string>>();
+    private static volatile bool _sessionRefreshRequested;
+
+    /// <summary>Appends dynamic text (rules, live state) to the session instructions. Idempotent; triggers a refresh.</summary>
+    public static void RegisterInstructionProvider(Func<string> provider)
+    {
+        if (provider == null || InstructionProviders.Contains(provider)) return;
+        InstructionProviders.Add(provider);
+        _sessionRefreshRequested = true;
+    }
+
+    public static void UnregisterInstructionProvider(Func<string> provider)
+    {
+        if (provider != null && InstructionProviders.Remove(provider)) _sessionRefreshRequested = true;
+    }
+
+    /// <summary>Resends session.update (instructions + tools) on the next frame. Bursts coalesce into one update.</summary>
+    public static void RequestSessionRefresh() => _sessionRefreshRequested = true;
+
+    private static void HandleToolsChanged() => _sessionRefreshRequested = true;
+
+    private static string BuildProviderInstructions()
+    {
+        var sb = new StringBuilder();
+        foreach (var provider in InstructionProviders.ToArray())
+        {
+            try { sb.Append(provider()); }
+            catch (Exception ex) { Debug.LogWarning($"[ConvoAI] Instruction provider failed: {ex.Message}"); }
+        }
+        return sb.ToString();
+    }
 
     private const int OpenAISampleRate = 24_000;
     private const int ChunkSamples24k = 2_400; // 100 ms at 24 kHz (10 packets/sec instead of 16)
@@ -111,6 +144,8 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
     private float _speechStartTime = -999f;
     private int _speechSamplesRecorded;
     private bool _noPhysicalMicDetected;
+    private RagConversationBridge _ragBridge;
+    private volatile bool _manifestRefreshPending;
 
     public bool PushToTalkMode => _pushToTalkMode;
     public bool IsHoldingTalk => _isHoldingTalk;
@@ -141,11 +176,14 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
     private void OnEnable()
     {
         RealtimeConversationManager.OnMicrophoneMuteChanged += HandleMuteChanged;
+        AgentToolRegistry.ToolsChanged -= HandleToolsChanged;
+        AgentToolRegistry.ToolsChanged += HandleToolsChanged;
     }
 
     private void OnDisable()
     {
         RealtimeConversationManager.OnMicrophoneMuteChanged -= HandleMuteChanged;
+        AgentToolRegistry.ToolsChanged -= HandleToolsChanged;
     }
 
     private void HandleMuteChanged(bool muted)
@@ -259,6 +297,12 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
             }
         });
 
+        _ragBridge = FindAnyObjectByType<RagConversationBridge>();
+        if (_ragBridge != null)
+        {
+            _ragBridge.OnKnowledgeManifestReady += HandleKnowledgeManifestReady;
+        }
+
 #if UNITY_ANDROID && !UNITY_EDITOR
         float cameraWaitElapsed = 0f;
         while (!Permission.HasUserAuthorizedPermission(Permission.Camera) && cameraWaitElapsed < 15f)
@@ -349,6 +393,13 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
         {
             _customSessionConfigured = true;
             UpgradeSessionAndStart24kMic();
+        }
+
+        if ((_manifestRefreshPending || _sessionRefreshRequested) && _customSessionConfigured)
+        {
+            _manifestRefreshPending = false;
+            _sessionRefreshRequested = false;
+            SendEnhancedSessionUpdate();
         }
 
         // Safety timeout: if Tap-to-Speak was left recording for > 35s, automatically finish and commit
@@ -492,8 +543,16 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
         _speechStartTime = Time.unscaledTime;
         _speechSamplesRecorded = 0;
 
-        _conversationManager?.InterruptNow();
-        _conversationManager?.onUserSpeaking?.Invoke(true);
+        if (_conversationManager != null)
+        {
+            _conversationManager.InterruptNow();
+            _conversationManager.onUserSpeaking?.Invoke(true);
+        }
+
+        // InterruptNow stopped playback on purpose: the post-playback echo cooldown must not
+        // swallow the first ~450 ms of the user's barge-in speech.
+        _agentSpeaking = false;
+        _agentFinishedSpeakingTime = -999f;
 
         if (_micClip24k != null && !string.IsNullOrEmpty(_micDevice))
         {
@@ -516,9 +575,13 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
         float duration = _speechStartTime > 0f ? (Time.unscaledTime - _speechStartTime) : 0f;
         _speechStartTime = -999f;
 
-        // Guard against accidental micro-taps: OpenAI rejects commit if audio buffer < 100ms
-        // 2400 samples at 24kHz = 100ms. If under 120ms, cleanly clear the buffer without error.
-        if (_speechSamplesRecorded < 2400 || duration < 0.12f)
+        // PTT has no server VAD, so speech_stopped never arrives: close the speaking state here.
+        if (_conversationManager != null)
+            _conversationManager.onUserSpeaking?.Invoke(false);
+
+        // Guard against accidental micro-taps: OpenAI rejects commit if audio buffer < 100ms.
+        // _speechSamplesRecorded counts samples actually sent at 24 kHz, so 2400 = 100 ms.
+        if (_speechSamplesRecorded < ChunkSamples24k || duration < 0.12f)
         {
             SendWebSocketJson("{\"type\":\"input_audio_buffer.clear\"}");
             return;
@@ -554,6 +617,11 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
             ragBridge = _conversationManager.gameObject.AddComponent<OpenAI.RAG.RagConversationBridge>();
             ragBridge.ResolveConversationManager();
         }
+        if (ragBridge != null && _ragBridge == null)
+        {
+            _ragBridge = ragBridge;
+            _ragBridge.OnKnowledgeManifestReady += HandleKnowledgeManifestReady;
+        }
         if (ragBridge != null && !ragBridge.IsRegistered)
         {
             ragBridge.Register();
@@ -565,8 +633,35 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
             basePrompt = "You are an interactive AR engineering assistant inspecting a 3D industrial machine.";
         }
 
+        var cfg = _conversationManager != null ? _conversationManager.Config : null;
+        var contextBlock = new StringBuilder();
+        if (cfg != null)
+        {
+            contextBlock.Append("\nACTIVE FIELD CONTEXT:");
+            if (!string.IsNullOrWhiteSpace(cfg.workerName)) contextBlock.Append($"\n- Worker: {cfg.workerName}");
+            if (!string.IsNullOrWhiteSpace(cfg.corporationCode)) contextBlock.Append($"\n- Corporation: {cfg.corporationName} ({cfg.corporationCode})");
+            if (!string.IsNullOrWhiteSpace(cfg.factoryCode)) contextBlock.Append($"\n- Factory: {cfg.factoryName} ({cfg.factoryCode})");
+            if (!string.IsNullOrWhiteSpace(cfg.defaultTaskType)) contextBlock.Append($"\n- Task Type: {cfg.defaultTaskType}");
+        }
+
+        var manifest = _ragBridge != null ? _ragBridge.GetKnowledgeManifest() : null;
+        if (manifest != null && manifest.Count > 0)
+        {
+            contextBlock.Append("\nLOADED KNOWLEDGE BASE MANUALS (AI MEMORY INDEX):");
+            int maxEntries = Math.Min(12, manifest.Count);
+            for (int m = 0; m < maxEntries; m++)
+            {
+                var doc = manifest[m];
+                string tagPart = !string.IsNullOrWhiteSpace(doc.tags) ? $" [tags: {doc.tags}]" : string.Empty;
+                string sumPart = !string.IsNullOrWhiteSpace(doc.summary) ? $" - {doc.summary}" : string.Empty;
+                string machinePart = !string.IsNullOrWhiteSpace(doc.machineName) ? $" [machine: {doc.machineName}]" : string.Empty;
+                contextBlock.Append($"\n- {doc.sourceName}{machinePart}{tagPart} ({doc.chunkCount} chunks){sumPart}");
+            }
+        }
+
         string enhancedInstructions =
             basePrompt.Trim() +
+            contextBlock.ToString() +
             "\nCRITICAL RULES:" +
             "\n1. Before answering questions about the machine or its parts, call Machine_GetComponents to read the real component identifiers, descriptions, and assigned status. Ground all machine-specific answers in the returned data." +
             "\n2. Whenever the user asks about a component or asks a follow-up question about a component, ALWAYS call Machine_ShowAnswer using the exact component identifier returned by Machine_GetComponents (e.g., Impeller, PumpCasing, ElectricMotor) and a clear, concise plain-text answer." +
@@ -577,7 +672,10 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
             "\n7. Speak briskly, clearly, and concisely in English (1-2 short punchy sentences) with an energetic, natural conversational pace." +
             "\n8. For technical questions, troubleshooting procedures, repair manuals, lubrication specs, or maintenance steps, call search_knowledge_base to retrieve factual domain documentation before answering, and summarize the retrieved facts concisely." +
             "\n9. For show individual parts, a walkthrough, or one by one, call Machine_StartComponentTour once. It handles discovery and display. Check highlighted and uiDisplayed, introduce the first part in your own words and explain that the other cards advance automatically. Use Machine_StopComponentTour for stop. Keep single-part questions on Machine_ShowAnswer." +
-            "\n10. When asked where a fact came from, search the named subject. Cite the returned source name and section only if the passage supports that claim. If the search finds no support, say so first. You may then explain a general concept, explicitly labeled as general knowledge. If search failed, say lookup was unavailable. Never invent a document or imply that a pump manual covers Unity. Explain what a part does in context using the profile facts instead of reciting its description.";
+            "\n10. When asked where a fact came from, search the named subject. Cite the returned source name and section only if the passage supports that claim. If the search finds no support, say so first. You may then explain a general concept, explicitly labeled as general knowledge. If search failed, say lookup was unavailable. Never invent a document or imply that a pump manual covers Unity. Explain what a part does in context using the profile facts instead of reciting its description." +
+            "\n11. LATENCY ROUTING (1-CALL vs 2-CALL): On each user turn, first check whether the loaded Knowledge Base Manuals above or technical specs/SOPs are needed. If RAG is NOT needed (greetings, confirmations, general knowledge, or pure spatial manipulation), respond IMMEDIATELY in a single pass with ZERO search_knowledge_base call. If RAG IS needed, call search_knowledge_base once first and answer after its output returns.";
+
+        enhancedInstructions += BuildProviderInstructions();
 
         string voiceStr = _resolveVoiceMethod?.Invoke(_conversationManager, null) as string ?? "alloy";
 
@@ -612,17 +710,21 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
                     {
                         ["model"] = _transcribeModel,
                         ["language"] = "en",
-                        ["prompt"] = "What does the impeller do, electric motor, motor terminal box, cooling fan cover, shaft coupling, coupling guard, pump casing, pump shaft, bearing housing, suction flange, discharge flange, baseplate, pump mounting foot, mounting bolt, scale, rotate, move, translate, search knowledge base, manual, troubleshooting, maintenance, torque, lubrication, specs."
+                        ["prompt"] = "What does the impeller do, electric motor, motor terminal box, cooling fan cover, shaft coupling, coupling guard, pump casing, pump shaft, bearing housing, suction flange, discharge flange, baseplate, pump mounting foot, mounting bolt, scale, rotate, move, translate, search knowledge base, manual, troubleshooting, maintenance, torque, lubrication, specs, procedure, next step, go back, take log and proceed, log it, start the procedure, cancel the procedure, note that, what is that, replace, remove, install, spindle, clamp, seal."
                     },
                     ["turn_detection"] = turnDetectionToken
                 },
                 ["output"] = new JObject
                 {
-                    ["voice"] = voiceStr,
                     ["speed"] = voiceSpeed
                 }
             }
         };
+
+        // The voice cannot change once assistant audio exists on this connection; resending it would
+        // risk the whole session.update (tools, VAD, instructions) being rejected.
+        if (_conversationManager == null || !_conversationManager.HasReceivedAssistantAudio)
+            session["audio"]["output"]["voice"] = voiceStr;
 
         var upd = new JObject
         {
@@ -733,9 +835,9 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
             }
         }
 
-        _speechSamplesRecorded += inBuf.Length;
-
         byte[] pcm16Bytes = ResampleAndConvertToPcm16(inBuf, _micClipFreq, OpenAISampleRate);
+        // Count in the 24 kHz output domain (hardware rate may be 44.1/48 kHz).
+        _speechSamplesRecorded += pcm16Bytes.Length / 2;
         string b64 = Convert.ToBase64String(pcm16Bytes);
 
         // Build JSON directly without Dictionary allocation overhead
@@ -833,8 +935,17 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
         return pcmOut;
     }
 
+    private void HandleKnowledgeManifestReady(IReadOnlyList<RagDocumentManifestEntry> _)
+    {
+        _manifestRefreshPending = true;
+    }
+
     private void OnDestroy()
     {
+        if (_ragBridge != null)
+        {
+            _ragBridge.OnKnowledgeManifestReady -= HandleKnowledgeManifestReady;
+        }
         if (!string.IsNullOrEmpty(_micDevice) && Microphone.IsRecording(_micDevice))
         {
             Microphone.End(_micDevice);

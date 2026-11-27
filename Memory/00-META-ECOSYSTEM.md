@@ -28,9 +28,9 @@ Each repository in the Arture ecosystem has **its own self-contained `./Memory/`
 ```text
 [Unity AR Client (Arture-AR-6000.4.0f1)]
    │
-   ├──► 1. Startup: RagLocalCache loads disk snapshot (rag_cache_*.json) in ~5ms
+   ├──► 1. Startup: RagLocalCache loads the offline store (rag_store_*.bin) in ms, then background-syncs pluggable sources
    │       & background-exports all chunks from Qdrant / Pinecone / Supabase / LocalAsset
-   │       via IBulkExportProvider.ExportAllAsync() + warms up OpenAI TLS & top query embeddings.
+   │       via IBulkExportProvider.ExportAllAsync() + MachineProfile twins (+ optional HTTP sources/sinks) + warms up OpenAI TLS & top query embeddings.
    │
    ├──► 2. Voice/Text Turn: Connects directly to wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini
    │       (no external relay required; saves 400–900ms RTT per audio chunk).
@@ -78,6 +78,7 @@ Always read the specific memory file(s) matching your task before editing code:
 | **[`01-UNITY-AR-SPATIAL-SYSTEM.md`](./01-UNITY-AR-SPATIAL-SYSTEM.md)** | `MachineInteraction.cs`, `MachineProfile.cs`, `MachineComponent.cs`, `MachineDefinition.cs`, `WorldSpaceUI.cs`, `Arture/MachineFocus` shader, `WaterPump.prefab`, AR Foundation setup. | Read/update when touching 3D models, component highlighting, x-ray fade, 3D floating cards, or `Machine_*` AI tools. |
 | **[`02-REALTIME-VOICE-AND-AUDIO-PIPELINE.md`](./02-REALTIME-VOICE-AND-AUDIO-PIPELINE.md)** | `RealtimeConversationManager.cs`, `ConvoAIMicPermissionStarter.cs`, `ConvoAIDebugOverlay.cs`, `PcmAudioPlayer.cs`, `ArtureRelaySettings.cs`, `OpenAIConfig.cs`, `ToolBindings.cs`, `AgentToolRegistry.cs`. | Read/update when touching WebSocket events, microphone capture, virtual mic filtering, VAD/PTT, voice speed (`1.15x`), audio playback, or the debug HUD. |
 | **[`03-RAG-VECTOR-KNOWLEDGE-ENGINE.md`](./03-RAG-VECTOR-KNOWLEDGE-ENGINE.md)** | `RagConfig.cs`, `RagConversationBridge.cs`, `RagLocalCache.cs`, `RagLocalIndex.cs`, `IBulkExportProvider.cs`, `Qdrant` / `Pinecone` / `Supabase` / `LocalAsset` providers, Editor ingestion window. | Read/update when touching vector DB providers, embeddings, local BM25/cosine cache, `RagConfig.asset`, or document chunking. |
+| **[`04-PROCEDURE-MODE.md`](./04-PROCEDURE-MODE.md)** | `Assets/Procedures/**`: guided procedure state machine, AI procedure tools, POV snapshots, mobile AR + VR spatial HUDs, offline run log + upload. | Read/update when touching procedures, step highlighting (pinned focus), snapshots, or the procedure HUD. |
 
 ---
 
