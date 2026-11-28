@@ -43,11 +43,28 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 | `Services/ProcedureLibrarySync.cs` | Pulls `GET /api/device/procedures?assetCode=…[&since=…]` with `x-arture-ingest-key` (`OpenAIConfig.websiteApiBaseUrl`, `websiteIngestKey`, `assetCode`). Runs 2 s after start, then every 10 min; a transient failure retries after 60 s. Missing config or a permanent 4xx keeps the cache and waits a full cycle. Raises `LibraryChanged` only when something changed. |
 | `Services/ProcedureRunUploader.cs` | Uploads snapshots first, then the run, to arture-appsite. Retries every 45 s. Mutates the **live** run object when the run is on screen. |
 | `Runtime/ProcedureController.cs` | The only mutator, behind one `SemaphoreSlim` gate. Owns the tools, persistence, pinned focus, narration, reconnect recap, transcript, activity feed and knowledge record. `ProcedureBootstrap` adds it to the voice-assistant GameObject. |
-| `Runtime/ProcedurePrompt.cs` | Rules P1–P9, the live state block, the recap, the narration request and the tool schemas. |
-| `UI/*` | Procedural UGUI with no prefabs. `ProcedureHud` picks the layout. `ProcedureHudMobile` covers phone AR; `ProcedureHudSpatial` covers VR (world-space, lazy follow, XR ray and touch). Shared widgets live in `ProcedureWidgets.cs`, and the kit, icons and theme are generated at runtime. |
+| `Runtime/ProcedurePrompt.cs` | Rules P0–P9 (P0: prefer `Procedure_ProposeStored` for a matching STORED PROCEDURES entry), the live state block, the recap, the narration request and the tool schemas. |
+| `UI/*` | Procedural UGUI with no prefabs. `ProcedureHud` picks the layout. Shared widgets live in `ProcedureWidgets.cs`, and the kit, icons and theme are generated at runtime. **Layout rules:** see below. |
 | `Editor/ProcedureLayoutMenu.cs` | **Tools ▸ Arture ▸ Procedure Layout**: Auto, Mobile AR or Spatial (VR panels). |
 | `Tests/Editor/ProcedureCoreTests.cs` | EditMode tests for the state machine, parser and store. |
 | `Tests/Editor/ProcedureLibraryTests.cs` | EditMode tests for the library wire contract and cache: full and incremental merges, archive removal, cursor, restart and corrupt file, `Find`, `TryBuildPlan` and the prompt list. |
+
+### UI layout rules
+
+**Mobile layout (`ProcedureHudMobile`, phone AR).** The camera view is the work surface, so a running procedure uses one bottom dock and leaves the upper screen clear.
+- The dock holds, from the top: an optional step list (chevron, expands upward to 34% of the safe area); a `StepHeaderWidget` whose `TopRow` holds `STEP i / N`, elapsed time, `VoiceChipWidget` and the chevron; then the title, instruction and caution; then `ControlBarWidget` (Back / Log & next / More).
+- `VoiceChipWidget` replaces the old voice pill and activity pill. It shows a coloured dot and one word (Ready, Listening, Speaking, Thinking, Offline), and an AI activity item temporarily replaces the word.
+- The More menu opens just above the dock.
+- Proposed and Summary states use the bottom sheet, with a centred grabber and the lighter `ArtureUiTheme.Scrim` (0.28).
+- The toast sits at the top, below the debug pill.
+
+**VR layout (`ProcedureHudSpatial`).**
+- The panel is 640 units at 0.0009 m per unit, about 0.58 m wide, placed 1.0 m away at -30° yaw.
+- While running it shows the title plus one muted meta line ("● Running · estimate · difficulty · source"), the step header, 3 visible step rows, 1 activity line, the voice card and the controls. Estimate, difficulty and source no longer get their own blocks.
+
+**Chips (`ArtureUiKit.Chip`).** Neutral background; the icon carries the tint, and the pre-start card uses a single accent.
+
+**Pre-start title field.** It pins its height through a `LayoutElement`, because `TMP_InputField` reports a tiny preferred height at layout priority 1.
 
 ---
 

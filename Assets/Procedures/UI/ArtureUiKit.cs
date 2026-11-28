@@ -382,7 +382,8 @@ namespace Arture.Procedures
         /// <summary>Icon + short text pill.</summary>
         public static TextMeshProUGUI Chip(Transform parent, UiMetrics m, IconKind icon, string text, Color tint, out Image background)
         {
-            background = Panel(parent, new Color(tint.r, tint.g, tint.b, 0.14f), m.ButtonHeight * 0.3f, "Chip");
+            // Neutral surface; the icon carries the tint, so a row of chips never turns into a colour salad.
+            background = Panel(parent, new Color(1f, 1f, 1f, 0.06f), m.ButtonHeight * 0.3f, "Chip");
             background.raycastTarget = false;
             var row = background.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset((int)(m.Gap * 0.9f), (int)(m.Gap * 1.1f), (int)(m.Gap * 0.45f), (int)(m.Gap * 0.45f));

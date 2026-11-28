@@ -41,8 +41,8 @@ namespace Arture.Procedures
             // Meta chips
             var chips = ArtureUiKit.Row(Root, "Chips", m.Gap * 0.6f);
             _estimate = ArtureUiKit.Chip(chips.transform, m, IconKind.Clock, "", ArtureUiTheme.Accent, out _);
-            _stepCount = ArtureUiKit.Chip(chips.transform, m, IconKind.Steps, "", ArtureUiTheme.Info, out _);
-            _difficulty = ArtureUiKit.Chip(chips.transform, m, IconKind.Gauge, "", ArtureUiTheme.Warning, out _);
+            _stepCount = ArtureUiKit.Chip(chips.transform, m, IconKind.Steps, "", ArtureUiTheme.TextSecondary, out _);
+            _difficulty = ArtureUiKit.Chip(chips.transform, m, IconKind.Gauge, "", ArtureUiTheme.TextSecondary, out _);
             _resume = ArtureUiKit.Chip(Root, m, IconKind.Play, "", ArtureUiTheme.Success, out var resumeBg);
             _resumeChip = resumeBg.gameObject;
             ArtureUiKit.Flex(resumeBg, 0f);
@@ -151,7 +151,11 @@ namespace Arture.Procedures
 
         private TMP_InputField CreateTitleInput(Transform parent, UiMetrics m)
         {
-            var bg = ArtureUiKit.Panel(parent, new Color(1f, 1f, 1f, 0.04f), m.Radius * 0.5f, "TitleInput");
+            var bg = ArtureUiKit.Panel(parent, new Color(1f, 1f, 1f, 0.05f), m.Radius * 0.5f, "TitleInput");
+            // TMP_InputField reports its own (often tiny) preferred height at layout priority 1, which would
+            // collapse this background to a thin bar; pin the height to the text area plus padding.
+            var bgLe = bg.gameObject.AddComponent<LayoutElement>();
+            bgLe.minHeight = bgLe.preferredHeight = m.Title * 2.5f + m.Gap;
             var row = bg.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset((int)(m.Gap * 0.8f), (int)(m.Gap * 0.8f), (int)(m.Gap * 0.5f), (int)(m.Gap * 0.5f));
             row.spacing = m.Gap * 0.5f;
@@ -199,6 +203,8 @@ namespace Arture.Procedures
     public sealed class StepHeaderWidget
     {
         public readonly RectTransform Root;
+        /// <summary>The "STEP i / N · elapsed" row; layouts may append compact status items to it.</summary>
+        public readonly RectTransform TopRow;
         private readonly TextMeshProUGUI _counter, _elapsed, _title, _instruction, _caution;
         private readonly GameObject _cautionRow;
         private readonly Image _progress;
@@ -211,6 +217,7 @@ namespace Arture.Procedures
             Root = (RectTransform)col.transform;
 
             var top = ArtureUiKit.Row(Root, "Top", m.Gap * 0.5f);
+            TopRow = (RectTransform)top.transform;
             _counter = ArtureUiKit.Label(top.transform, "", m.Small, ArtureUiTheme.Accent, FontStyles.Bold | FontStyles.UpperCase);
             _counter.textWrappingMode = TextWrappingModes.NoWrap;
             ArtureUiKit.Flex(_counter, 1f);
@@ -464,6 +471,88 @@ namespace Arture.Procedures
             _wave.Level = v.UserSpeaking ? Mathf.Max(0.25f, v.MicLevel) : v.AgentSpeaking ? 0.55f : 0f;
             _micBg.color = v.UserSpeaking ? ArtureUiTheme.Accent : ArtureUiTheme.AccentSoft;
             _mic.color = v.UserSpeaking ? new Color32(0x1A, 0x12, 0x08, 0xFF) : ArtureUiTheme.Accent;
+        }
+    }
+
+    /// <summary>
+    /// Compact voice status for crowded layouts: a coloured dot + one short word ("Ready", "Listening").
+    /// AI activity briefly replaces the word ("Highlighting pump casing"), so no separate activity pill is needed.
+    /// </summary>
+    public sealed class VoiceChipWidget
+    {
+        public readonly RectTransform Root;
+        private readonly Image _dot;
+        private readonly ArtureIcon _icon;
+        private readonly TextMeshProUGUI _label;
+        private string _activityText;
+        private bool _activityBusy;
+        private float _activityUntil = -1f;
+
+        public VoiceChipWidget(Transform parent, UiMetrics m)
+        {
+            var bg = ArtureUiKit.Panel(parent, new Color(1f, 1f, 1f, 0.06f), m.ButtonHeight * 0.3f, "VoiceChip");
+            bg.raycastTarget = false;
+            Root = bg.rectTransform;
+            var row = bg.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.padding = new RectOffset((int)(m.Gap * 0.6f), (int)(m.Gap * 0.8f), (int)(m.Gap * 0.3f), (int)(m.Gap * 0.3f));
+            row.spacing = m.Gap * 0.4f;
+            row.childAlignment = TextAnchor.MiddleLeft;
+            row.childControlWidth = row.childControlHeight = true;
+            row.childForceExpandWidth = row.childForceExpandHeight = false;
+
+            _dot = ArtureUiKit.Image(bg.transform, ArtureUiTheme.TextMuted, ArtureUiSprites.Circle(), "Dot");
+            var dle = _dot.gameObject.AddComponent<LayoutElement>();
+            dle.minWidth = dle.preferredWidth = dle.minHeight = dle.preferredHeight = m.Caption * 0.55f;
+            _icon = ArtureUiKit.Icon(bg.transform, IconKind.Check, ArtureUiTheme.Success, m.Caption * 0.95f);
+            _icon.gameObject.SetActive(false);
+            _label = ArtureUiKit.Label(bg.transform, "", m.Caption, ArtureUiTheme.TextSecondary, FontStyles.Bold);
+            _label.textWrappingMode = TextWrappingModes.NoWrap;
+            var lle = _label.gameObject.AddComponent<LayoutElement>();
+            lle.preferredWidth = -1f;
+            _maxLabelWidth = m.Caption * 14f;
+        }
+
+        private readonly float _maxLabelWidth;
+
+        public void ShowActivity(ActivityItem item)
+        {
+            if (item == null) return;
+            _activityText = item.Text;
+            _activityBusy = item.InProgress;
+            _activityUntil = Time.unscaledTime + (item.InProgress ? 6f : 2.6f);
+        }
+
+        public void Tick(VoiceState v)
+        {
+            bool activity = _activityUntil > Time.unscaledTime && !string.IsNullOrEmpty(_activityText) && !v.UserSpeaking;
+            string text;
+            Color dot;
+            if (activity) { text = _activityText; dot = ArtureUiTheme.Accent; }
+            else if (!v.Connected) { text = "Offline"; dot = ArtureUiTheme.TextMuted; }
+            else if (v.MicMuted && !v.AgentSpeaking) { text = "Mic off"; dot = ArtureUiTheme.TextMuted; }
+            else if (v.UserSpeaking) { text = "Listening"; dot = ArtureUiTheme.Accent; }
+            else if (v.AgentSpeaking) { text = "Speaking"; dot = ArtureUiTheme.Accent; }
+            else if (v.Thinking) { text = "Thinking"; dot = ArtureUiTheme.Warning; }
+            else { text = "Ready"; dot = ArtureUiTheme.Success; }
+
+            _icon.gameObject.SetActive(activity);
+            _dot.gameObject.SetActive(!activity);
+            if (activity)
+            {
+                _icon.Kind = _activityBusy ? IconKind.Spinner : IconKind.Check;
+                _icon.color = _activityBusy ? ArtureUiTheme.Accent : ArtureUiTheme.Success;
+                if (!_activityBusy) _icon.rectTransform.localRotation = Quaternion.identity;
+            }
+
+            // Breathing dot while someone is speaking, so the state reads at a glance without words.
+            float a = v.UserSpeaking || v.AgentSpeaking ? 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4f)) : 1f;
+            _dot.color = new Color(dot.r, dot.g, dot.b, a);
+            if (_label.text != text)
+            {
+                _label.text = text;
+                var le = _label.GetComponent<LayoutElement>();
+                le.preferredWidth = Mathf.Min(_label.GetPreferredValues(text).x, _maxLabelWidth);
+            }
         }
     }
 

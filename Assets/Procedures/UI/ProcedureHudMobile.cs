@@ -5,9 +5,11 @@ using UnityEngine.UI;
 namespace Arture.Procedures
 {
     /// <summary>
-    /// Phone AR layout. Running: compact top step card (tap chevron to expand the step list) + bottom dock
-    /// (activity pill, voice pill, Back / Log &amp; next / More). Proposed and Summary: bottom sheet over a scrim.
-    /// Safe-area aware, orientation aware, avoids the debug overlay, lifts the sheet above the keyboard.
+    /// Phone AR layout. The camera view is the work surface, so everything sits in ONE bottom dock and the upper
+    /// screen stays clear. Running dock: STEP i / N · elapsed · voice chip (briefly shows AI activity) · list
+    /// chevron, progress, step title, instruction, caution, optional step list (expands upward), and
+    /// Back / Log &amp; next / More. Proposed and Summary: bottom sheet over a light scrim.
+    /// Safe-area aware, orientation aware, toast clears the debug overlay, lifts the sheet above the keyboard.
     /// </summary>
     public sealed class ProcedureHudMobile : IProcedureView
     {
@@ -21,26 +23,23 @@ namespace Arture.Procedures
         private readonly CanvasScaler _scaler;
         private readonly RectTransform _safe;
 
-        private readonly RectTransform _top, _dock, _sheet, _sheetBody, _menu, _menuCatcher;
-        private readonly CanvasGroup _topGroup, _dockGroup, _sheetScrimGroup, _activityGroup;
+        private readonly RectTransform _dock, _sheet, _sheetBody, _menu, _menuCatcher;
+        private readonly CanvasGroup _dockGroup, _sheetScrimGroup;
         private readonly Image _sheetScrim;
         private readonly StepHeaderWidget _header;
         private readonly StepListWidget _list;
         private readonly ArtureIcon _expandIcon;
         private readonly ControlBarWidget _controls;
-        private readonly VoiceWidget _voice;
+        private readonly VoiceChipWidget _voice;
         private readonly PreStartWidget _preStart;
         private readonly SummaryWidget _summary;
         private readonly ConfirmDialogWidget _confirm;
         private readonly ToastWidget _toast;
-        private readonly TextMeshProUGUI _activityText;
-        private readonly ArtureIcon _activityIcon;
         private readonly ArtureSwitch _menuLogging;
 
         private ProcedureState _shownState = ProcedureState.Idle;
         private int _shownStep = -1;
         private bool _listExpanded;
-        private float _activityHideAt = -1f;
         private Rect _lastSafe;
         private Vector2Int _lastScreen;
         private float _sheetLift;
@@ -61,61 +60,31 @@ namespace Arture.Procedures
 
             _safe = ArtureUiKit.Rect(_canvasGo.transform, "SafeArea");
 
-            // ---------------- top step card
-            var top = ArtureUiKit.Panel(_safe, ArtureUiTheme.Panel, _m.Radius, "TopCard");
-            _top = top.rectTransform;
-            _top.anchorMin = _top.anchorMax = new Vector2(0.5f, 1f);
-            _top.pivot = new Vector2(0.5f, 1f);
-            _topGroup = top.gameObject.AddComponent<CanvasGroup>();
-            var topCol = top.gameObject.AddComponent<VerticalLayoutGroup>();
-            topCol.padding = new RectOffset((int)_m.Padding, (int)_m.Padding, (int)(_m.Padding * 0.8f), (int)(_m.Padding * 0.8f));
-            topCol.spacing = _m.Gap;
-            topCol.childControlWidth = topCol.childControlHeight = true;
-            topCol.childForceExpandWidth = true;
-            topCol.childForceExpandHeight = false;
-            ArtureUiKit.FitHeight(top);
-
-            var headRow = ArtureUiKit.Row(_top, "HeadRow", _m.Gap, TextAnchor.UpperLeft);
-            _header = new StepHeaderWidget(headRow.transform, _m, true, true);
-            ArtureUiKit.Flex(_header.Root, 1f);
-            var expand = ArtureButton.Create(headRow.transform, _m, ButtonStyle.Ghost, IconKind.ChevronDown, null, ToggleList);
-            expand.Layout.minWidth = expand.Layout.preferredWidth = expand.Layout.minHeight = expand.Layout.preferredHeight = _m.ButtonHeight * 0.72f;
-            _expandIcon = expand.Icon;
-            _list = new StepListWidget(_top, _m, actions, 0f);
-            _list.Root.gameObject.SetActive(false);
-
-            // ---------------- bottom dock
-            var dockCol = ArtureUiKit.Column(_safe, "Dock", _m.Gap * 0.8f);
-            _dock = (RectTransform)dockCol.transform;
+            // ---------------- bottom dock (the only running UI; the upper screen stays clear for the camera)
+            var dock = ArtureUiKit.Panel(_safe, ArtureUiTheme.Panel, _m.Radius, "Dock");
+            _dock = dock.rectTransform;
             _dock.anchorMin = _dock.anchorMax = new Vector2(0.5f, 0f);
             _dock.pivot = new Vector2(0.5f, 0f);
-            _dockGroup = dockCol.gameObject.AddComponent<CanvasGroup>();
-            ArtureUiKit.FitHeight(dockCol);
+            _dockGroup = dock.gameObject.AddComponent<CanvasGroup>();
+            var dockCol = dock.gameObject.AddComponent<VerticalLayoutGroup>();
+            dockCol.padding = new RectOffset((int)_m.Padding, (int)_m.Padding, (int)(_m.Padding * 0.7f), (int)(_m.Padding * 0.75f));
+            dockCol.spacing = _m.Gap;
+            dockCol.childControlWidth = dockCol.childControlHeight = true;
+            dockCol.childForceExpandWidth = true;
+            dockCol.childForceExpandHeight = false;
+            ArtureUiKit.FitHeight(dock);
 
-            var activity = ArtureUiKit.Panel(_dock, ArtureUiTheme.PanelSunken, _m.Radius, "ActivityPill");
-            activity.raycastTarget = false;
-            _activityGroup = activity.gameObject.AddComponent<CanvasGroup>();
-            var actRow = activity.gameObject.AddComponent<HorizontalLayoutGroup>();
-            actRow.padding = new RectOffset((int)_m.Gap, (int)_m.Gap, (int)(_m.Gap * 0.5f), (int)(_m.Gap * 0.5f));
-            actRow.spacing = _m.Gap * 0.6f;
-            actRow.childAlignment = TextAnchor.MiddleLeft;
-            actRow.childControlWidth = actRow.childControlHeight = true;
-            actRow.childForceExpandWidth = actRow.childForceExpandHeight = false;
-            _activityIcon = ArtureUiKit.Icon(activity.transform, IconKind.Sparkle, ArtureUiTheme.Accent, _m.Small);
-            _activityText = ArtureUiKit.Label(activity.transform, "", _m.Small, ArtureUiTheme.TextPrimary);
-            _activityText.maxVisibleLines = 1;
-            ArtureUiKit.Flex(_activityText, 1f);
-            _activityGroup.alpha = 0f;
+            // Step list sits ABOVE the step so expanding it grows the dock upward, away from the thumbs.
+            _list = new StepListWidget(_dock, _m, actions, 0f);
+            _list.Root.gameObject.SetActive(false);
 
-            _voice = new VoiceWidget(_dock, _m, true);
+            _header = new StepHeaderWidget(_dock, _m, true, true);
+            _voice = new VoiceChipWidget(_header.TopRow, _m);
+            var expand = ArtureButton.Create(_header.TopRow, _m, ButtonStyle.Ghost, IconKind.ChevronUp, null, ToggleList);
+            expand.Layout.minWidth = expand.Layout.preferredWidth = expand.Layout.minHeight = expand.Layout.preferredHeight = _m.ButtonHeight * 0.56f;
+            _expandIcon = expand.Icon;
 
-            var controlsCard = ArtureUiKit.Panel(_dock, ArtureUiTheme.Panel, _m.Radius, "ControlsCard");
-            var cc = controlsCard.gameObject.AddComponent<VerticalLayoutGroup>();
-            cc.padding = new RectOffset((int)(_m.Gap * 0.8f), (int)(_m.Gap * 0.8f), (int)(_m.Gap * 0.8f), (int)(_m.Gap * 0.8f));
-            cc.childControlWidth = cc.childControlHeight = true;
-            cc.childForceExpandWidth = true;
-            cc.childForceExpandHeight = false;
-            _controls = new ControlBarWidget(controlsCard.transform, _m, actions, true, ToggleMenu);
+            _controls = new ControlBarWidget(_dock, _m, actions, true, ToggleMenu);
 
             // ---------------- more menu
             // Catcher and menu share a parent so the menu (last sibling) stays above the catcher.
@@ -165,7 +134,9 @@ namespace Arture.Procedures
             sc.childForceExpandWidth = true;
             sc.childForceExpandHeight = false;
             ArtureUiKit.FitHeight(sheet);
-            var handle = ArtureUiKit.Panel(_sheet, ArtureUiTheme.Track, 6f, "Handle");
+            // Grabber: a short centred pill (its own row, because the sheet column force-expands children's width).
+            var handleRow = ArtureUiKit.Row(_sheet, "HandleRow", 0f, TextAnchor.MiddleCenter);
+            var handle = ArtureUiKit.Panel(handleRow.transform, ArtureUiTheme.Track, 6f, "Handle");
             handle.raycastTarget = false;
             var hle = handle.gameObject.AddComponent<LayoutElement>();
             hle.minHeight = hle.preferredHeight = 10f;
@@ -213,7 +184,7 @@ namespace Arture.Procedures
                     if (vm.Current != _shownStep)
                     {
                         if (_listExpanded) _list.ScrollToCurrent(vm.Current, _shownStep >= 0);
-                        if (_shownStep >= 0) UiMotion.Scale(_top, 0.985f, 1f, ArtureUiTheme.NormalSeconds); // subtle "step changed" pulse
+                        if (_shownStep >= 0) UiMotion.Scale(_header.Root, 0.985f, 1f, ArtureUiTheme.NormalSeconds); // subtle "step changed" pulse
                     }
                     break;
 
@@ -247,27 +218,16 @@ namespace Arture.Procedures
             _voice.Tick(voice);
             _toast.Tick();
             if (vm != null && vm.State == ProcedureState.Running) _header.SetElapsed(vm.DurationText);
-            if (_activityHideAt > 0f && Time.unscaledTime > _activityHideAt)
-            {
-                _activityHideAt = -1f;
-                UiMotion.Fade(_activityGroup, 0f);
-            }
             UpdateKeyboardLift();
             // Idle: switch the canvas off once every fade has finished (zero draw cost when no procedure is open).
-            if (_shownState == ProcedureState.Idle && _canvas.enabled && _sheetScrimGroup.alpha <= 0.01f && _topGroup.alpha <= 0.01f
+            if (_shownState == ProcedureState.Idle && _canvas.enabled && _sheetScrimGroup.alpha <= 0.01f && _dockGroup.alpha <= 0.01f
                 && !_sheet.gameObject.activeSelf && !_toast.Root.gameObject.activeSelf)
                 _canvas.enabled = false;
         }
 
         public void PushActivity(ActivityItem item)
         {
-            if (item == null) return;
-            _activityText.text = item.Text;
-            _activityIcon.Kind = item.InProgress ? IconKind.Spinner : IconKind.Check;
-            _activityIcon.color = item.InProgress ? ArtureUiTheme.Accent : ArtureUiTheme.Success;
-            if (!item.InProgress) _activityIcon.rectTransform.localRotation = Quaternion.identity;
-            UiMotion.Fade(_activityGroup, 1f, ArtureUiTheme.FastSeconds);
-            _activityHideAt = Time.unscaledTime + (item.InProgress ? 6f : 2.8f);
+            _voice.ShowActivity(item);
         }
 
         public void ShowToast(ToastKind kind, string text)
@@ -288,7 +248,6 @@ namespace Arture.Procedures
 
         private void ShowRunning(bool show)
         {
-            SetGroup(_topGroup, show);
             SetGroup(_dockGroup, show);
             if (!show) CloseMenu();
         }
@@ -325,8 +284,8 @@ namespace Arture.Procedures
 
         private void HideAllImmediate()
         {
-            _topGroup.alpha = _dockGroup.alpha = _sheetScrimGroup.alpha = 0f;
-            _topGroup.blocksRaycasts = _dockGroup.blocksRaycasts = _sheetScrimGroup.blocksRaycasts = false;
+            _dockGroup.alpha = _sheetScrimGroup.alpha = 0f;
+            _dockGroup.blocksRaycasts = _sheetScrimGroup.blocksRaycasts = false;
             _sheet.gameObject.SetActive(false);
             _canvas.enabled = false;
         }
@@ -334,8 +293,8 @@ namespace Arture.Procedures
         private void ToggleList()
         {
             _listExpanded = !_listExpanded;
-            _expandIcon.Kind = _listExpanded ? IconKind.ChevronUp : IconKind.ChevronDown;
-            float max = Mathf.Min(_list.ContentHeight, _safe.rect.height * 0.42f);
+            _expandIcon.Kind = _listExpanded ? IconKind.ChevronDown : IconKind.ChevronUp;
+            float max = Mathf.Min(_list.ContentHeight, _safe.rect.height * 0.34f);
             if (_listExpanded)
             {
                 _list.Root.gameObject.SetActive(true);
@@ -357,6 +316,9 @@ namespace Arture.Procedures
             _menuCatcher.gameObject.SetActive(open);
             if (open)
             {
+                // Open just above the dock, right-aligned with it.
+                float x = -Margin - Mathf.Max(0f, (_safe.rect.width - Margin * 2f - _dock.rect.width) * 0.5f);
+                _menu.anchoredPosition = new Vector2(x, Margin + _dock.rect.height + _m.Gap);
                 _menuCatcher.SetAsLastSibling();
                 _menu.SetAsLastSibling();
                 UiMotion.Scale(_menu, 0.92f, 1f, ArtureUiTheme.FastSeconds);
@@ -390,21 +352,18 @@ namespace Arture.Procedures
             float width = Mathf.Min(_safe.rect.width - Margin * 2f, MaxContentWidth);
             float debugInset = ConvoAIDebugOverlay.TopInsetPixels / scale;
 
-            _top.sizeDelta = new Vector2(width, _top.sizeDelta.y);
-            _top.anchoredPosition = new Vector2(0f, -(Margin + debugInset));
             _dock.sizeDelta = new Vector2(width, _dock.sizeDelta.y);
             _dock.anchoredPosition = new Vector2(0f, Margin);
             _sheet.sizeDelta = new Vector2(Mathf.Min(_safe.rect.width, MaxContentWidth + Margin * 2f), _sheet.sizeDelta.y);
-            _menu.anchoredPosition = new Vector2(-Margin - Mathf.Max(0f, (_safe.rect.width - Margin * 2f - width) * 0.5f), Margin + _m.ButtonHeight * 1.6f + _m.Gap * 2f);
             _debugInset = debugInset;
         }
 
         private float _debugInset;
 
-        /// <summary>Toast sits just below the top card while running, otherwise near the top edge.</summary>
+        /// <summary>Toast sits near the top edge, just below the debug overlay when it is shown.</summary>
         private void PositionToast()
         {
-            float top = Margin + _debugInset + (_shownState == ProcedureState.Running ? _top.rect.height + _m.Gap : 0f);
+            float top = Margin + _debugInset;
             float scale = Mathf.Max(0.01f, _canvas.scaleFactor);
             float safeTopInset = (Screen.height - Screen.safeArea.yMax) / scale;
             _toast.Root.anchoredPosition = new Vector2(-Margin, -(top + safeTopInset));

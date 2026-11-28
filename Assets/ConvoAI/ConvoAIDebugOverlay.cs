@@ -33,7 +33,8 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
     private readonly List<LogItem> _logs = new List<LogItem>();
     private Vector2 _scrollPos;
-    private bool _minimized;
+    // Starts collapsed: the full log panel covers the camera view, so it is opened on demand ("Logs").
+    private bool _minimized = true;
     public bool IsMinimized
     {
         get => _minimized;
@@ -445,10 +446,11 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
         if (_minimized)
         {
-            float btnHeight = 44f * scale;
-            float showBtnWidth = 96f * scale;
+            // Compact corner pill: small enough to stay out of the camera view on a phone.
+            float btnHeight = 38f * scale;
+            float showBtnWidth = 64f * scale;
             float maxAvailableWidth = Screen.width - x * 2f;
-            float speakBtnWidth = Mathf.Clamp(maxAvailableWidth - showBtnWidth - 14f, 180f * scale, 320f * scale);
+            float speakBtnWidth = Mathf.Clamp(maxAvailableWidth * 0.42f, 150f * scale, 230f * scale);
             float totalW = speakBtnWidth + showBtnWidth + 10f;
 
             Rect minRect = new Rect(x, y, totalW + 12f, btnHeight + 12f);
@@ -458,15 +460,15 @@ public class ConvoAIDebugOverlay : MonoBehaviour
             string btnText;
             if (isListening)
             {
-                btnText = $"⏹️ LISTENING ({starter.CurrentSpeechDuration:F1}s) - STOP";
+                btnText = $"⏹️ Stop ({starter.CurrentSpeechDuration:F1}s)";
             }
             else if (_agentSpeaking)
             {
-                btnText = "🔊 AGENT SPEAKING (TAP TO TALK)";
+                btnText = "🔊 Tap to talk";
             }
             else
             {
-                btnText = "🎤 TAP TO SPEAK";
+                btnText = "🎤 Tap to speak";
             }
 
             GUIStyle activeBtnStyle = isListening ? _pttActiveStyle : _buttonStyle;
@@ -478,7 +480,7 @@ public class ConvoAIDebugOverlay : MonoBehaviour
                 }
             }
 
-            if (GUI.Button(new Rect(x + 6f + speakBtnWidth + 8f, y + 6f, showBtnWidth, btnHeight), "Logs ⚙️", _buttonStyle))
+            if (GUI.Button(new Rect(x + 6f + speakBtnWidth + 8f, y + 6f, showBtnWidth, btnHeight), "Logs", _buttonStyle))
             {
                 _minimized = false;
             }
