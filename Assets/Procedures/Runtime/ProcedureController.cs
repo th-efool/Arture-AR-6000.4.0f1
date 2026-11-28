@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -67,6 +68,8 @@ namespace Arture.Procedures
         private ProcedureRunStore _store;
         private PovCaptureService _capture;
         private ProcedureRunUploader _uploader;
+        private ProcedureLibrary _library;
+        private ProcedureLibrarySync _librarySync;
         private RealtimeConversationManager _manager;
         private RagConversationBridge _rag;
         private ProcedureHud _hud;
@@ -84,6 +87,12 @@ namespace Arture.Procedures
 
         public IReadOnlyList<ActivityItem> Activity => _activity;
 
+        /// <summary>Stored standard procedures for this asset (offline cache of the backend library), in display order.</summary>
+        public IReadOnlyList<LibraryProcedure> LibraryProcedures => _library != null ? _library.Procedures : (IReadOnlyList<LibraryProcedure>)Array.Empty<LibraryProcedure>();
+
+        /// <summary>Raised after the stored procedure library changed (synced from the backend).</summary>
+        public event Action LibraryChanged;
+
         // ================================================================== lifecycle
 
         private void Awake()
@@ -100,6 +109,13 @@ namespace Arture.Procedures
             if (_uploader == null) _uploader = gameObject.AddComponent<ProcedureRunUploader>(); // no '??': Unity fake-null
             _uploader.Initialize(_store, ResolveConfig, id => Run != null && Run.runId == id ? Run : null, SaveRun);
             _uploader.UploadStateChanged += (id, state) => UploadStateChanged?.Invoke(id, state);
+
+            _library = new ProcedureLibrary(Path.Combine(Application.persistentDataPath, "procedure_library.json"));
+            _library.Load();
+            _librarySync = gameObject.GetComponent<ProcedureLibrarySync>();
+            if (_librarySync == null) _librarySync = gameObject.AddComponent<ProcedureLibrarySync>(); // no '??': Unity fake-null
+            _librarySync.Initialize(_library, ResolveConfig);
+            _librarySync.LibraryChanged += OnLibraryChanged;
             Session.Changed += OnSessionChanged;
 
             RegisterTools();
@@ -122,6 +138,7 @@ namespace Arture.Procedures
             if (Instance != this) return;
             Instance = null;
             Session.Changed -= OnSessionChanged;
+            if (_librarySync != null) _librarySync.LibraryChanged -= OnLibraryChanged;
             ConvoAIMicPermissionStarter.UnregisterInstructionProvider(BuildInstructionBlock);
             foreach (var spec in ProcedurePrompt.AllSpecs()) AgentToolRegistry.Unregister(spec.Value<string>("name"));
             UnbindConversation();
@@ -181,6 +198,44 @@ namespace Arture.Procedures
             json["title"] = plan.title;
             json["steps"] = plan.steps.Count;
             json["estimate"] = EstimateText(plan);
+            if (warnings.Count > 0) json["warnings"] = new JArray(warnings);
+            return json;
+        });
+
+        /// <summary>
+        /// Opens the pre-start card for a stored library procedure (by procedureKey, or by title as a fallback).
+        /// Same gate, validation and one-run-at-a-time rule as <see cref="ProposeAsync"/>; usable from UI or the AI tool.
+        /// </summary>
+        public Task<JObject> ProposeFromLibraryAsync(string procedureKeyOrTitle, CommandOrigin origin) => Exclusive(() =>
+        {
+            if (origin == CommandOrigin.Voice) CancelNarration();
+            var stored = _library?.Find(procedureKeyOrTitle);
+            if (stored == null)
+            {
+                var missing = Fail("not_found", $"No stored procedure matches '{procedureKeyOrTitle}'. Use Procedure_Propose with manual-grounded steps instead.");
+                missing["available"] = new JArray(LibraryProcedures.Select(p => p.procedureKey));
+                return missing;
+            }
+
+            var machine = ResolveMachine();
+            if (!ProcedureLibrary.TryBuildPlan(stored, n => machine != null ? machine.ResolveComponentIdentifier(n) : null, out var plan, out var error, out var warnings))
+                return Fail("invalid_plan", error);
+
+            var profile = machine != null ? machine.GetComponent<MachineProfile>() : null;
+            if (profile != null && !string.IsNullOrEmpty(profile.Name)) plan.machineName = profile.Name;
+            if (string.IsNullOrEmpty(plan.assetCode))
+                plan.assetCode = profile != null && !string.IsNullOrWhiteSpace(profile.MachineID) ? profile.MachineID : ResolveConfig()?.assetCode;
+
+            var result = Session.Propose(plan, BuildOperator(), PlayerPrefs.GetInt(LoggingPrefKey, 1) == 1, DateTime.UtcNow, origin);
+            if (!result.Ok) return FailWithState(result);
+
+            var json = Ok("awaiting_start");
+            json["source"] = "stored_procedure";
+            json["procedure_key"] = stored.procedureKey;
+            json["title"] = plan.title;
+            json["steps"] = plan.steps.Count;
+            json["estimate"] = EstimateText(plan);
+            if (stored.tools.Count > 0) json["tools"] = new JArray(stored.tools);
             if (warnings.Count > 0) json["warnings"] = new JArray(warnings);
             return json;
         });
@@ -523,7 +578,16 @@ namespace Arture.Procedures
 
         private string BuildInstructionBlock()
         {
-            return ProcedurePrompt.Rules + ProcedurePrompt.BuildStateBlock(Session.State == ProcedureState.Idle ? null : Run);
+            // The stored list only matters while no procedure is open; keep the instructions short otherwise.
+            string library = Session.State == ProcedureState.Idle && _library != null ? _library.BuildPromptList() : string.Empty;
+            return ProcedurePrompt.Rules + library + ProcedurePrompt.BuildStateBlock(Session.State == ProcedureState.Idle ? null : Run);
+        }
+
+        private void OnLibraryChanged()
+        {
+            if (Session.State == ProcedureState.Idle) ConvoAIMicPermissionStarter.RequestSessionRefresh();
+            PushActivity($"{LibraryProcedures.Count} stored procedures available", false);
+            LibraryChanged?.Invoke();
         }
 
         // ================================================================== conversation wiring
@@ -605,6 +669,7 @@ namespace Arture.Procedures
             foreach (var spec in ProcedurePrompt.AllSpecs()) specs[spec.Value<string>("name")] = spec;
 
             Register(specs, ProcedurePrompt.ToolPropose, args => Instance != null ? Instance.ProposeAsync(args) : Unavailable());
+            Register(specs, ProcedurePrompt.ToolProposeStored, args => Instance != null ? Instance.ProposeFromLibraryAsync(args?.Value<string>("procedure_key"), CommandOrigin.Voice) : Unavailable());
             Register(specs, ProcedurePrompt.ToolStart, args => Instance != null ? Instance.StartAsync(CommandOrigin.Voice) : Unavailable());
             Register(specs, ProcedurePrompt.ToolCompleteStep, args => Instance != null
                 ? Instance.CompleteStepAsync(CommandOrigin.Voice, ReadInt(args, "step"), args?["capture_log"]?.Type == JTokenType.Boolean ? (bool)args["capture_log"] : true, args?.Value<string>("note"))
