@@ -488,13 +488,18 @@ namespace Arture.Procedures
         private bool _activityBusy;
         private float _activityUntil = -1f;
 
-        public VoiceChipWidget(Transform parent, UiMetrics m)
+        /// <param name="textSize">Label size; defaults to the layout's caption size.</param>
+        public VoiceChipWidget(Transform parent, UiMetrics m, float textSize = -1f)
         {
+            float t = textSize > 0f ? textSize : m.Caption;
             var bg = ArtureUiKit.Panel(parent, new Color(1f, 1f, 1f, 0.06f), m.ButtonHeight * 0.3f, "VoiceChip");
             bg.raycastTarget = false;
             Root = bg.rectTransform;
+            // Pinned height: without it the pill stretched to several times its text height next to the chevron.
+            var chipLe = bg.gameObject.AddComponent<LayoutElement>();
+            chipLe.minHeight = chipLe.preferredHeight = t * 1.9f;
             var row = bg.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.padding = new RectOffset((int)(m.Gap * 0.6f), (int)(m.Gap * 0.8f), (int)(m.Gap * 0.3f), (int)(m.Gap * 0.3f));
+            row.padding = new RectOffset((int)(m.Gap * 0.6f), (int)(m.Gap * 0.8f), 0, 0);
             row.spacing = m.Gap * 0.4f;
             row.childAlignment = TextAnchor.MiddleLeft;
             row.childControlWidth = row.childControlHeight = true;
@@ -502,14 +507,14 @@ namespace Arture.Procedures
 
             _dot = ArtureUiKit.Image(bg.transform, ArtureUiTheme.TextMuted, ArtureUiSprites.Circle(), "Dot");
             var dle = _dot.gameObject.AddComponent<LayoutElement>();
-            dle.minWidth = dle.preferredWidth = dle.minHeight = dle.preferredHeight = m.Caption * 0.55f;
-            _icon = ArtureUiKit.Icon(bg.transform, IconKind.Check, ArtureUiTheme.Success, m.Caption * 0.95f);
+            dle.minWidth = dle.preferredWidth = dle.minHeight = dle.preferredHeight = t * 0.55f;
+            _icon = ArtureUiKit.Icon(bg.transform, IconKind.Check, ArtureUiTheme.Success, t * 0.95f);
             _icon.gameObject.SetActive(false);
-            _label = ArtureUiKit.Label(bg.transform, "", m.Caption, ArtureUiTheme.TextSecondary, FontStyles.Bold);
+            _label = ArtureUiKit.Label(bg.transform, "", t, ArtureUiTheme.TextSecondary, FontStyles.Bold);
             _label.textWrappingMode = TextWrappingModes.NoWrap;
             var lle = _label.gameObject.AddComponent<LayoutElement>();
             lle.preferredWidth = -1f;
-            _maxLabelWidth = m.Caption * 14f;
+            _maxLabelWidth = t * 14f;
         }
 
         private readonly float _maxLabelWidth;

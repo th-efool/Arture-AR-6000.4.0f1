@@ -57,10 +57,17 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 - The More menu opens just above the dock.
 - Proposed and Summary states use the bottom sheet, with a centred grabber and the lighter `ArtureUiTheme.Scrim` (0.28).
 - The toast sits at the top, below the debug pill.
+- **Scaler:** both mobile canvases flip the reference resolution with orientation (1080×1920 in portrait, 1920×1080 in landscape), so the short side is 1080 units either way. Matching only the height of a portrait reference made landscape UI 1.78× smaller.
+- The voice debug console is a separate UGUI view (`Assets/ConvoAI/ArtureDebugConsole.cs`, see Memory/02). It shares this UI kit, the layout choice and the capture-hide event.
 
 **VR layout (`ProcedureHudSpatial`).**
-- The panel is 640 units at 0.0009 m per unit, about 0.58 m wide, placed 1.0 m away at -30° yaw.
-- While running it shows the title plus one muted meta line ("● Running · estimate · difficulty · source"), the step header, 3 visible step rows, 1 activity line, the voice card and the controls. Estimate, difficulty and source no longer get their own blocks.
+- The panel is 640 units at 0.0009 m per unit, about 0.58 m wide, placed 1.05 m away at -24° yaw. The world canvas pivot is its TOP centre, anchored 5 cm above eye level, so the panel hangs down from the gaze and grows downward (the old centre anchor pushed the top out of view). The toast sits above the debug console at +26°.
+- While running it shows the title plus one muted meta line ("Running · estimate · difficulty · source"), the step header (with `VoiceChipWidget` in its top row; AI activity replaces its word), 3 visible step rows and the controls. There is no activity block and no voice card any more.
+- `ProcedureHudSpatial.CreateWorldCanvas` is internal and shared with the debug console. It takes a pivot and a sorting order.
+
+**Icons.** `IconKind` also has `Send`, `Trash` and `Terminal` (appended at the end, so serialized values do not shift).
+
+**Voice chip.** `VoiceChipWidget` pins its height (1.9× its text size); without that it stretched to several times the text height next to the chevron.
 
 **Chips (`ArtureUiKit.Chip`).** Neutral background; the icon carries the tint, and the pre-start card uses a single accent.
 

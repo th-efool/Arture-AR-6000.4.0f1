@@ -6,7 +6,8 @@ namespace Arture.Procedures
     public enum IconKind
     {
         None, Tools, Clock, Document, Camera, Mic, MicOff, Check, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
-        Play, Close, Edit, More, Steps, Gauge, Warning, Stop, User, Spinner, Note, Sparkle
+        Play, Close, Edit, More, Steps, Gauge, Warning, Stop, User, Spinner, Note, Sparkle,
+        Send, Trash, Terminal
     }
 
     /// <summary>
@@ -123,6 +124,22 @@ namespace Arture.Procedures
                 case IconKind.Sparkle:
                     p.Triangle(0.5f, 0.92f, 0.42f, 0.5f, 0.58f, 0.5f); p.Triangle(0.5f, 0.08f, 0.42f, 0.5f, 0.58f, 0.5f);
                     p.Triangle(0.08f, 0.5f, 0.5f, 0.42f, 0.5f, 0.58f); p.Triangle(0.92f, 0.5f, 0.5f, 0.42f, 0.5f, 0.58f);
+                    break;
+                case IconKind.Send:
+                    p.Line(0.5f, 0.2f, 0.5f, 0.8f, 1.2f);
+                    p.Line(0.26f, 0.56f, 0.5f, 0.8f, 1.2f);
+                    p.Line(0.74f, 0.56f, 0.5f, 0.8f, 1.2f);
+                    break;
+                case IconKind.Trash:
+                    p.Line(0.18f, 0.76f, 0.82f, 0.76f);
+                    p.Line(0.4f, 0.76f, 0.4f, 0.88f); p.Line(0.4f, 0.88f, 0.6f, 0.88f); p.Line(0.6f, 0.88f, 0.6f, 0.76f);
+                    p.Line(0.28f, 0.7f, 0.33f, 0.14f); p.Line(0.33f, 0.14f, 0.67f, 0.14f); p.Line(0.67f, 0.14f, 0.72f, 0.7f);
+                    p.Line(0.5f, 0.6f, 0.5f, 0.28f, 0.8f);
+                    break;
+                case IconKind.Terminal:
+                    p.RectOutline(0.1f, 0.18f, 0.9f, 0.82f);
+                    p.Line(0.25f, 0.62f, 0.41f, 0.5f); p.Line(0.41f, 0.5f, 0.25f, 0.38f);
+                    p.Line(0.5f, 0.36f, 0.72f, 0.36f);
                     break;
             }
         }

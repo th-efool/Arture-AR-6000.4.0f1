@@ -29,8 +29,8 @@ namespace Arture.Procedures
         private readonly TextMeshProUGUI _runTitle, _estimate;
         private readonly StepHeaderWidget _header;
         private readonly StepListWidget _list;
-        private readonly ActivityWidget _activity;
-        private readonly VoiceWidget _voiceRunning, _voiceProposed;
+        private readonly VoiceChipWidget _voiceChip;
+        private readonly VoiceWidget _voiceProposed;
         private readonly ControlBarWidget _controls;
         private readonly SummaryWidget _summary;
         private readonly ConfirmDialogWidget _confirm;
@@ -39,7 +39,6 @@ namespace Arture.Procedures
 
         private ProcedureState _shownState = ProcedureState.Idle;
         private int _shownStep = -1;
-        private readonly System.Collections.Generic.List<ActivityItem> _activityItems = new System.Collections.Generic.List<ActivityItem>();
 
         public ProcedureHudSpatial(Transform parent, ProcedureViewActions actions)
         {
@@ -47,11 +46,15 @@ namespace Arture.Procedures
             var cam = SpatialFollower.ResolveCamera();
 
             // ---------------- procedure panel canvas
-            _panelGo = CreateWorldCanvas(parent, "Procedure Panel (Spatial)", new Vector2(PanelWidth, 1600f), cam, out _panelCanvas);
+            // The canvas pivot is its TOP centre and that point is anchored just above eye level, so the panel hangs
+            // down from the gaze and grows downward. Anchoring by the (much taller) canvas centre used to push the
+            // top of the panel out of view.
+            _panelGo = CreateWorldCanvas(parent, "Procedure Panel (Spatial)", new Vector2(PanelWidth, 1200f), cam, out _panelCanvas, new Vector2(0.5f, 1f));
             _panelFollower = _panelGo.AddComponent<SpatialFollower>();
-            _panelFollower.YawOffsetDegrees = -30f;
-            _panelFollower.Distance = 1.0f;
-            _panelFollower.Height = -0.08f;
+            _panelFollower.YawOffsetDegrees = -24f;
+            _panelFollower.Distance = 1.05f;
+            _panelFollower.Height = 0.05f;
+            _panelFollower.Anchor = new Vector2(0.5f, 1f);
 
             var panel = ArtureUiKit.Panel(_panelGo.transform, ArtureUiTheme.Panel, _m.Radius, "Panel");
             _panel = panel.rectTransform;
@@ -88,9 +91,10 @@ namespace Arture.Procedures
 
             ArtureUiKit.Divider(running.transform);
             _header = new StepHeaderWidget(running.transform, _m, true, true);
+            // Voice status lives in the step header row (dot + one word; AI activity briefly replaces the word),
+            // so the running panel needs no activity block and no tall voice card.
+            _voiceChip = new VoiceChipWidget(_header.TopRow, _m, _m.Small);
             _list = new StepListWidget(running.transform, _m, actions, (_m.RowHeight + _m.Gap * 0.3f) * 3f);
-            _activity = new ActivityWidget(running.transform, _m, 1, false);
-            _voiceRunning = new VoiceWidget(running.transform, _m, false);
             _controls = new ControlBarWidget(running.transform, _m, actions, false, () => _confirm.Show());
 
             // Summary
@@ -107,7 +111,7 @@ namespace Arture.Procedures
             var toastFollower = _toastGo.AddComponent<SpatialFollower>();
             toastFollower.YawOffsetDegrees = 26f;
             toastFollower.Distance = 0.95f;
-            toastFollower.Height = 0.02f;
+            toastFollower.Height = 0.10f; // above the debug console (its top edge is at -0.04)
             toastFollower.Anchor = new Vector2(0.5f, 0.5f);
             _toast = new ToastWidget(_toastGo.transform, _m);
             _toast.Root.anchorMin = _toast.Root.anchorMax = _toast.Root.pivot = new Vector2(0f, 0.5f);
@@ -117,7 +121,8 @@ namespace Arture.Procedures
             _panelGo.SetActive(false);
         }
 
-        private static GameObject CreateWorldCanvas(Transform parent, string name, Vector2 size, Camera cam, out Canvas canvas)
+        /// <param name="pivot">Canvas pivot; null = centre. The follower places the pivot/anchor point in front of the head.</param>
+        internal static GameObject CreateWorldCanvas(Transform parent, string name, Vector2 size, Camera cam, out Canvas canvas, Vector2? pivot = null, int sortingOrder = 300)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(TrackedDeviceGraphicRaycaster));
             go.transform.SetParent(parent, false);
@@ -125,11 +130,12 @@ namespace Arture.Procedures
             canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = cam;
-            canvas.sortingOrder = 300;
+            canvas.sortingOrder = sortingOrder;
             var scaler = go.GetComponent<CanvasScaler>();
             scaler.dynamicPixelsPerUnit = 3f; // crisp text at arm's length
             var rt = (RectTransform)go.transform;
             rt.sizeDelta = size;
+            if (pivot.HasValue) rt.pivot = pivot.Value;
             rt.localScale = Vector3.one * UnitsToMeters;
             return go;
         }
@@ -184,7 +190,7 @@ namespace Arture.Procedures
             if (!_panelGo.activeSelf) return;
             if (_shownState == ProcedureState.Running)
             {
-                _voiceRunning.Tick(voice);
+                _voiceChip.Tick(voice);
                 if (vm != null) _header.SetElapsed(vm.DurationText);
             }
             else if (_shownState == ProcedureState.Proposed)
@@ -196,10 +202,7 @@ namespace Arture.Procedures
         public void PushActivity(ActivityItem item)
         {
             if (item == null) return;
-            if (_activityItems.Count > 0 && _activityItems[_activityItems.Count - 1].InProgress) _activityItems.RemoveAt(_activityItems.Count - 1);
-            _activityItems.Add(item);
-            if (_activityItems.Count > 6) _activityItems.RemoveAt(0);
-            _activity.Render(_activityItems);
+            _voiceChip.ShowActivity(item);
         }
 
         public void ShowToast(ToastKind kind, string text) => _toast.Show(kind, text);
@@ -222,7 +225,7 @@ namespace Arture.Procedures
         private static string MetaLine(ProcedureViewModel vm)
         {
             var parts = new System.Collections.Generic.List<string>(4);
-            parts.Add(vm.Busy ? "<color=#FF8A1F>●</color> Logging…" : "<color=#4ADE80>●</color> Running");
+            parts.Add(vm.Busy ? "<color=#FF8A1F>Logging…</color>" : "<color=#4ADE80>Running</color>");
             if (!string.IsNullOrWhiteSpace(vm.Estimate)) parts.Add(vm.Estimate);
             if (!string.IsNullOrWhiteSpace(vm.Difficulty)) parts.Add(vm.Difficulty);
             if (!string.IsNullOrWhiteSpace(vm.KnowledgeSource)) parts.Add(vm.KnowledgeSource);
