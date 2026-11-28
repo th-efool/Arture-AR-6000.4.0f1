@@ -342,7 +342,11 @@ namespace Arture.Procedures
             _lastSafe = safe;
             if (screen.x <= 0 || screen.y <= 0) return;
 
-            _scaler.matchWidthOrHeight = screen.x > screen.y ? 1f : 0f; // short side = 1080 units in both orientations
+            // Short side = 1080 units in both orientations: flip the reference resolution too, otherwise matching the
+            // height of a 1080x1920 reference makes landscape UI 1.78x smaller than portrait.
+            bool landscape = screen.x > screen.y;
+            _scaler.referenceResolution = landscape ? new Vector2(1920f, 1080f) : new Vector2(1080f, 1920f);
+            _scaler.matchWidthOrHeight = landscape ? 1f : 0f;
             _safe.anchorMin = new Vector2(safe.xMin / screen.x, safe.yMin / screen.y);
             _safe.anchorMax = new Vector2(safe.xMax / screen.x, safe.yMax / screen.y);
             _safe.offsetMin = _safe.offsetMax = Vector2.zero;

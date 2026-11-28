@@ -22,9 +22,18 @@ public class ConvoAIDebugOverlay : MonoBehaviour
     /// <summary>Screen pixels the overlay occupies below the top of the safe area (0 when not drawn).</summary>
     public static float TopInsetPixels { get; private set; }
 
+    /// <summary>Lets an external UI report the space it occupies at the top of the safe area (toasts avoid it).</summary>
+    public static void SetTopInset(float pixels) => TopInsetPixels = Mathf.Max(0f, pixels);
+
+    /// <summary>
+    /// True while another UI (ArtureDebugConsole: screen-space on phones, world-space in VR) shows this data.
+    /// The legacy IMGUI panel then draws nothing; it does not render in a headset anyway.
+    /// </summary>
+    public static bool ExternalUiActive { get; set; }
+
     private const int MaxLogEntries = 60;
 
-    private struct LogItem
+    public struct LogItem
     {
         public string Timestamp;
         public string Message;
@@ -32,6 +41,13 @@ public class ConvoAIDebugOverlay : MonoBehaviour
     }
 
     private readonly List<LogItem> _logs = new List<LogItem>();
+
+    /// <summary>Recent log entries, oldest first (at most 60).</summary>
+    public IReadOnlyList<LogItem> Logs => _logs;
+
+    /// <summary>Incremented whenever <see cref="Logs"/> changes; UIs poll it to know when to redraw.</summary>
+    public int LogVersion { get; private set; }
+
     private Vector2 _scrollPos;
     // Starts collapsed: the full log panel covers the camera view, so it is opened on demand ("Logs").
     private bool _minimized = true;
@@ -95,12 +111,24 @@ public class ConvoAIDebugOverlay : MonoBehaviour
     private static readonly Queue<LogItem> PendingLogs = new Queue<LogItem>();
     private static readonly object LogLock = new object();
 
+    // Log lines such as "Runtime settings loaded: ... apiKey=sk-proj...ABCD" would otherwise show part of the key on
+    // screen (and in screenshots). Anything that looks like a key or a key setting is hidden before it is stored.
+    private static readonly System.Text.RegularExpressions.Regex SecretPattern = new System.Text.RegularExpressions.Regex(
+        @"(api[_\- ]?key\s*[=:]\s*)[^\s,;]+|\bsk-[A-Za-z0-9_\-\.]{4,}",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string RedactSecrets(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return message;
+        return SecretPattern.Replace(message, m => m.Groups[1].Success ? m.Groups[1].Value + "(hidden)" : "sk-(hidden)");
+    }
+
     public static void AddLog(string message, LogType type = LogType.Log)
     {
         var item = new LogItem
         {
             Timestamp = DateTime.Now.ToString("HH:mm:ss"),
-            Message = message,
+            Message = RedactSecrets(message),
             Type = type
         };
 
@@ -313,6 +341,7 @@ public class ConvoAIDebugOverlay : MonoBehaviour
                 if (_logs.Count > MaxLogEntries)
                     _logs.RemoveAt(0);
                 _scrollPos.y = float.MaxValue;
+                LogVersion++;
             }
         }
     }
@@ -429,6 +458,9 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
     private void OnGUI()
     {
+        if (ExternalUiActive)
+            return;
+
         if (Arture.Procedures.PovCaptureService.IsCapturing)
             return;
 
@@ -509,7 +541,7 @@ public class ConvoAIDebugOverlay : MonoBehaviour
 
         if (GUILayout.Button("Clear", _buttonStyle, GUILayout.Width(60f * scale), GUILayout.Height(28f * scale)))
         {
-            _logs.Clear();
+            ClearLogs();
         }
         if (GUILayout.Button("Hide", _buttonStyle, GUILayout.Width(60f * scale), GUILayout.Height(28f * scale)))
         {
@@ -677,56 +709,157 @@ public class ConvoAIDebugOverlay : MonoBehaviour
         }
     }
 
-    private string GetWebSocketStatusText()
+    // ---------------------------------------------------------------- structured status (used by ArtureDebugConsole)
+
+    public enum DebugLevel { Idle, Ok, Warn, Bad, Info }
+
+    /// <summary>Plain-data snapshot of the voice session, so any UI (IMGUI, UGUI, world-space) can render it.</summary>
+    public struct DebugStatus
+    {
+        public string RelayText, MicText, LastUser, LastAgent;
+        public DebugLevel RelayLevel, MicLevel;
+        /// <summary>-1 when the tool registry could not be read.</summary>
+        public int ToolCount;
+        public bool HasManager, SessionReady, Listening, UserActive, AgentSpeaking, PushToTalk, MicMuted;
+        public float ListeningSeconds;
+    }
+
+    public DebugStatus GetStatus()
+    {
+        var starter = ConvoAIMicPermissionStarter.Instance;
+        var relay = RelayStatus();
+        var mic = MicStatus();
+        bool listening = starter != null && starter.IsListening;
+        return new DebugStatus
+        {
+            RelayText = relay.text,
+            RelayLevel = relay.level,
+            MicText = mic.text,
+            MicLevel = mic.level,
+            ToolCount = GetToolCount(),
+            HasManager = _manager != null,
+            SessionReady = _manager != null && _manager.IsSessionReady,
+            Listening = listening,
+            ListeningSeconds = listening ? starter.CurrentSpeechDuration : 0f,
+            UserActive = _userSpeaking || listening,
+            AgentSpeaking = _agentSpeaking,
+            PushToTalk = starter != null && starter.PushToTalkMode,
+            MicMuted = IsMicMuted,
+            LastUser = _lastUserTranscript,
+            LastAgent = _lastAgentTranscript
+        };
+    }
+
+    public bool IsMicMuted
+    {
+        get
+        {
+            var starter = ConvoAIMicPermissionStarter.Instance;
+            return (_manager != null && _manager.IsMicrophoneMuted) || (starter != null && starter.IsMicMuted);
+        }
+    }
+
+    public void SetMicMuted(bool muted)
+    {
+        var starter = ConvoAIMicPermissionStarter.Instance;
+        if (_manager != null) _manager.SetMicrophoneMuted(muted);
+        if (starter != null) starter.IsMicMuted = muted;
+    }
+
+    public void InterruptAgent() => _manager?.InterruptNow();
+
+    /// <summary>Sends a typed message to the assistant (with the latest camera image when available).</summary>
+    public bool SendText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (_manager == null) _manager = FindAnyObjectByType<RealtimeConversationManager>();
+        if (_manager == null || !_manager.IsSessionReady) return false;
+        SendTypedText(text);
+        return true;
+    }
+
+    public void ClearLogs()
+    {
+        _logs.Clear();
+        LogVersion++;
+    }
+
+    private (string text, DebugLevel level) RelayStatus()
     {
         if (_manager == null)
-            return "<color=#FF5252>No Manager</color>";
+            return ("No manager", DebugLevel.Bad);
 
         if (_manager.IsDirectOpenAIFallback)
             return _manager.IsSessionReady
-                ? "<color=#66BB6A>Connected (OpenAI Direct)</color>"
-                : "<color=#FFD54F>Direct OpenAI (connecting...)</color>";
+                ? ("Connected · OpenAI Direct", DebugLevel.Ok)
+                : ("Connecting · OpenAI Direct", DebugLevel.Warn);
 
         var ws = _wsField?.GetValue(_manager) as WebSocket;
-        bool sessionReady = _manager.IsSessionReady;
-
         if (ws == null)
-            return "<color=#FFD54F>Connecting...</color>";
+            return ("Connecting…", DebugLevel.Warn);
 
         if (ws.State != WebSocketState.Open)
-        {
-            string stateColor = ws.State switch
-            {
-                WebSocketState.Connecting => "#FFD54F",
-                _ => "#FF5252"
-            };
-            return $"<color={stateColor}>{ws.State}</color>";
-        }
+            return (ws.State.ToString(), ws.State == WebSocketState.Connecting ? DebugLevel.Warn : DebugLevel.Bad);
 
         string target = (_manager.ActiveRelayUrl != null && _manager.ActiveRelayUrl.Contains("onrender.com"))
             ? "Cloud (Render)"
             : "Local (3101)";
 
-        return sessionReady
-            ? $"<color=#66BB6A>Connected ({target})</color>"
-            : $"<color=#FFD54F>Handshaking ({target})</color>";
+        return _manager.IsSessionReady
+            ? ($"Connected · {target}", DebugLevel.Ok)
+            : ($"Handshaking · {target}", DebugLevel.Warn);
     }
 
-    private string GetMicrophoneStatusText()
+    private (string text, DebugLevel level) MicStatus()
     {
         var starter = ConvoAIMicPermissionStarter.Instance;
         if (starter != null && starter.IsCapturing24k)
         {
             if (starter.PushToTalkMode && !starter.IsListening)
-                return "<color=#81D4FA>24kHz Ready (PTT)</color>";
+                return ("24 kHz · push to talk", DebugLevel.Info);
 
             bool recent = (Time.unscaledTime - starter.LastChunkSentTime) < 1.0f;
-            return recent
-                ? "<color=#66BB6A>24kHz Streaming</color>"
-                : "<color=#81D4FA>24kHz Gated</color>";
+            return recent ? ("24 kHz · streaming", DebugLevel.Ok) : ("24 kHz · gated", DebugLevel.Info);
         }
 
-        return "<color=#FFD54F>Waiting</color>";
+        return ("Waiting", DebugLevel.Warn);
+    }
+
+    private static string LevelHex(DebugLevel level)
+    {
+        switch (level)
+        {
+            case DebugLevel.Ok: return "#66BB6A";
+            case DebugLevel.Warn: return "#FFD54F";
+            case DebugLevel.Bad: return "#FF5252";
+            case DebugLevel.Info: return "#81D4FA";
+            default: return "#B0BEC5";
+        }
+    }
+
+    private string GetWebSocketStatusText()
+    {
+        var s = RelayStatus();
+        return $"<color={LevelHex(s.level)}>{s.text}</color>";
+    }
+
+    private string GetMicrophoneStatusText()
+    {
+        var s = MicStatus();
+        return $"<color={LevelHex(s.level)}>{s.text}</color>";
+    }
+
+    private static int GetToolCount()
+    {
+        try
+        {
+            var specs = AgentToolRegistry.GetToolsSpec();
+            return specs != null ? specs.Count : 0;
+        }
+        catch
+        {
+            return -1;
+        }
     }
 
     private static string GetToolCountText()
