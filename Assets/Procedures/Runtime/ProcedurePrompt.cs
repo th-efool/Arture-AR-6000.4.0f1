@@ -7,6 +7,7 @@ namespace Arture.Procedures
     public static class ProcedurePrompt
     {
         public const string ToolPropose = "Procedure_Propose";
+        public const string ToolProposeStored = "Procedure_ProposeStored";
         public const string ToolStart = "Procedure_Start";
         public const string ToolCompleteStep = "Procedure_CompleteStep";
         public const string ToolGoToStep = "Procedure_GoToStep";
@@ -18,6 +19,7 @@ namespace Arture.Procedures
 
         public const string Rules =
             "\nPROCEDURE MODE RULES:" +
+            "\nP0. If a STORED PROCEDURES list is shown and one entry clearly matches what the user wants to do (including when they name it or ask what procedures exist), call Procedure_ProposeStored with that entry's key. Do not rewrite or reorder its steps and do not call Procedure_Propose for it. When the user asks which procedures are available, name the stored titles briefly. If none matches, follow P1. If Procedure_ProposeStored returns not_found, follow P1." +
             "\nP1. When the user asks how to replace, change, remove, install, disassemble, service or perform any multi-step task on the machine, do NOT read the steps aloud. First call search_knowledge_base for that procedure and Machine_GetComponents, then call Procedure_Propose with 3-15 short steps grounded in the retrieved manual (step title max 6 words, one-sentence instruction, exact component identifiers, caution only when the manual gives one, visual 'warning' or 'alert' for safety steps). Then say one short sentence: the plan is ready to review and they can tap Start or say start." +
             "\nP2. If Procedure_Propose fails with procedure_active, tell the user the current procedure must be finished or cancelled first. Never start a second procedure." +
             "\nP3. While the pre-start card is open: 'start', 'begin', 'go', 'let's do it' -> Procedure_Start. 'cancel', 'never mind' -> Procedure_Cancel. 'rename it to X' -> Procedure_SetTitle." +
@@ -141,6 +143,9 @@ namespace Arture.Procedures
             return new[]
             {
                 ProposeSpec(),
+                Spec(ToolProposeStored,
+                    "Opens the pre-start card for an approved stored procedure from the STORED PROCEDURES list (same review and Start flow as Procedure_Propose). Prefer this over Procedure_Propose whenever a stored procedure matches. Fails with procedure_active when one is already open, or not_found for an unknown key.",
+                    new JObject { ["procedure_key"] = Str("Key of the stored procedure exactly as listed, e.g. pump-lockout-isolation.") }, "procedure_key"),
                 Spec(ToolStart, "Starts the procedure shown on the pre-start card (or resumes an interrupted one)."),
                 Spec(ToolCompleteStep, "Completes the current step ('take log and proceed'), optionally logging a snapshot, and advances to the next step. Returns the new current step or status completed.",
                     new JObject

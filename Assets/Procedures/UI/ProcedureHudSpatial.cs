@@ -14,7 +14,8 @@ namespace Arture.Procedures
     public sealed class ProcedureHudSpatial : IProcedureView
     {
         private const float PanelWidth = 640f;
-        private const float UnitsToMeters = 0.0011f;
+        // 0.0009 m per unit: the 640-unit panel is ~0.58 m wide at 1 m (about 32° of view), body text ~21 mm tall.
+        private const float UnitsToMeters = 0.0009f;
 
         private readonly UiMetrics _m = UiMetrics.Spatial;
         private readonly ProcedureViewActions _actions;
@@ -25,9 +26,7 @@ namespace Arture.Procedures
 
         private readonly GameObject _proposedSection, _runningSection, _summarySection;
         private readonly PreStartWidget _preStart;
-        private readonly TextMeshProUGUI _runTitle, _estimate, _statusChip, _difficultyChip, _source;
-        private readonly Image _statusChipBg;
-        private readonly GameObject _sourceRow;
+        private readonly TextMeshProUGUI _runTitle, _estimate;
         private readonly StepHeaderWidget _header;
         private readonly StepListWidget _list;
         private readonly ActivityWidget _activity;
@@ -50,8 +49,8 @@ namespace Arture.Procedures
             // ---------------- procedure panel canvas
             _panelGo = CreateWorldCanvas(parent, "Procedure Panel (Spatial)", new Vector2(PanelWidth, 1600f), cam, out _panelCanvas);
             _panelFollower = _panelGo.AddComponent<SpatialFollower>();
-            _panelFollower.YawOffsetDegrees = -32f;
-            _panelFollower.Distance = 0.9f;
+            _panelFollower.YawOffsetDegrees = -30f;
+            _panelFollower.Distance = 1.0f;
             _panelFollower.Height = -0.08f;
 
             var panel = ArtureUiKit.Panel(_panelGo.transform, ArtureUiTheme.Panel, _m.Radius, "Panel");
@@ -77,35 +76,20 @@ namespace Arture.Procedures
             // Running
             var running = ArtureUiKit.Column(_panel, "Running", _m.Gap);
             _runningSection = running.gameObject;
-            var head = ArtureUiKit.Row(running.transform, "Head", _m.Gap, TextAnchor.MiddleLeft);
-            ArtureUiKit.Icon(head.transform, IconKind.Tools, ArtureUiTheme.Accent, _m.Title * 1.5f);
-            _runTitle = ArtureUiKit.Label(head.transform, "", _m.Title, ArtureUiTheme.TextPrimary, FontStyles.Bold);
+            // Compact header: what is running + one muted meta line. Estimate, difficulty and source were already on
+            // the pre-start card, so while running they share a single line instead of three blocks.
+            var head = ArtureUiKit.Row(running.transform, "Head", _m.Gap * 0.8f, TextAnchor.MiddleLeft);
+            var headText = ArtureUiKit.Column(head.transform, "HeadText", 2f);
+            ArtureUiKit.Flex(headText, 1f);
+            _runTitle = ArtureUiKit.Label(headText.transform, "", _m.Title * 0.82f, ArtureUiTheme.TextPrimary, FontStyles.Bold);
             _runTitle.maxVisibleLines = 2;
-            ArtureUiKit.Flex(_runTitle, 1f);
-
-            var est = ArtureUiKit.Row(running.transform, "Estimate", _m.Gap * 0.6f);
-            ArtureUiKit.Icon(est.transform, IconKind.Clock, ArtureUiTheme.Accent, _m.Body * 1.1f);
-            _estimate = ArtureUiKit.Label(est.transform, "", _m.Body, ArtureUiTheme.TextPrimary);
-            _estimate.textWrappingMode = TextWrappingModes.NoWrap;
-
-            var chips = ArtureUiKit.Row(running.transform, "Chips", _m.Gap * 0.6f);
-            _statusChip = ArtureUiKit.Chip(chips.transform, _m, IconKind.Check, "Running", ArtureUiTheme.Success, out _statusChipBg);
-            _difficultyChip = ArtureUiKit.Chip(chips.transform, _m, IconKind.Gauge, "", ArtureUiTheme.Warning, out _);
-
-            var src = ArtureUiKit.Row(running.transform, "Source", _m.Gap * 0.6f, TextAnchor.UpperLeft);
-            _sourceRow = src.gameObject;
-            ArtureUiKit.Icon(src.transform, IconKind.Document, ArtureUiTheme.TextSecondary, _m.Small * 1.2f);
-            var srcCol = ArtureUiKit.Column(src.transform, "SourceText", 0f);
-            ArtureUiKit.Flex(srcCol, 1f);
-            ArtureUiKit.Label(srcCol.transform, "Knowledge Source:", _m.Caption, ArtureUiTheme.TextSecondary);
-            _source = ArtureUiKit.Label(srcCol.transform, "", _m.Small, ArtureUiTheme.TextPrimary, FontStyles.Bold);
-            _source.maxVisibleLines = 1;
+            _estimate = ArtureUiKit.Label(headText.transform, "", _m.Caption, ArtureUiTheme.TextMuted);
+            _estimate.maxVisibleLines = 1;
 
             ArtureUiKit.Divider(running.transform);
             _header = new StepHeaderWidget(running.transform, _m, true, true);
-            _list = new StepListWidget(running.transform, _m, actions, (_m.RowHeight + _m.Gap * 0.3f) * 5f);
-            ArtureUiKit.Divider(running.transform);
-            _activity = new ActivityWidget(running.transform, _m, 3, true);
+            _list = new StepListWidget(running.transform, _m, actions, (_m.RowHeight + _m.Gap * 0.3f) * 3f);
+            _activity = new ActivityWidget(running.transform, _m, 1, false);
             _voiceRunning = new VoiceWidget(running.transform, _m, false);
             _controls = new ControlBarWidget(running.transform, _m, actions, false, () => _confirm.Show());
 
@@ -178,12 +162,7 @@ namespace Arture.Procedures
                     break;
                 case ProcedureState.Running:
                     _runTitle.text = vm.Title;
-                    _estimate.text = $"Estimated Time: <color=#FF8A1F><b>{vm.Estimate}</b></color>";
-                    _statusChip.text = vm.Busy ? "Logging…" : "Running";
-                    _statusChipBg.color = new Color(ArtureUiTheme.Success.r, ArtureUiTheme.Success.g, ArtureUiTheme.Success.b, 0.14f);
-                    _difficultyChip.text = vm.Difficulty;
-                    _sourceRow.SetActive(!string.IsNullOrWhiteSpace(vm.KnowledgeSource));
-                    _source.text = vm.KnowledgeSource;
+                    _estimate.text = MetaLine(vm);
                     _header.Render(vm, _shownState == ProcedureState.Running);
                     _list.Render(vm);
                     _controls.Render(vm);
@@ -237,6 +216,17 @@ namespace Arture.Procedures
             _summary.ReleaseTextures();
             if (_panelGo != null) Object.Destroy(_panelGo);
             if (_toastGo != null) Object.Destroy(_toastGo);
+        }
+
+        /// <summary>"● Running · 10–15 min · Beginner · Arture standard procedure library" (empty parts skipped).</summary>
+        private static string MetaLine(ProcedureViewModel vm)
+        {
+            var parts = new System.Collections.Generic.List<string>(4);
+            parts.Add(vm.Busy ? "<color=#FF8A1F>●</color> Logging…" : "<color=#4ADE80>●</color> Running");
+            if (!string.IsNullOrWhiteSpace(vm.Estimate)) parts.Add(vm.Estimate);
+            if (!string.IsNullOrWhiteSpace(vm.Difficulty)) parts.Add(vm.Difficulty);
+            if (!string.IsNullOrWhiteSpace(vm.KnowledgeSource)) parts.Add(vm.KnowledgeSource);
+            return string.Join("  ·  ", parts);
         }
 
         private void SetSection(ProcedureState state)

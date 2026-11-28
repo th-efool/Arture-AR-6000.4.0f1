@@ -8,7 +8,9 @@
 ## 1. Flow
 
 ```text
-"How do I replace the seal?"
+"Do the lockout procedure" (matches a STORED PROCEDURES entry in the instructions)
+  → model: Procedure_ProposeStored(procedure_key) → same pre-start card, steps exactly as stored
+"How do I replace the seal?" (no stored match)
   → model: search_knowledge_base + Machine_GetComponents → Procedure_Propose(title, steps[])
   → ProcedureSession.Propose → pre-start card (editable title, estimate, steps, operator, source, snapshot-log switch)
   → Start (button or "start") → Running: step i highlighted (MachineInteraction pinned focus) + HUD step header and list
@@ -34,15 +36,35 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 | `Core/ProcedureModels.cs` | Plan, step definitions, run log, step records, snapshots and transcript lines. Enums serialize as strings. |
 | `Core/ProcedureSession.cs` | All transitions and validation. `CommandResult` codes, e.g. `procedure_active`, `step_mismatch`. `Changed` events carry the `CommandOrigin`. |
 | `Core/ProcedurePlanParser.cs` | Converts `Procedure_Propose` arguments into a plan: clamps lengths, normalizes enums, resolves components, returns warnings. |
+| `Core/ProcedureLibrary.cs` | Offline cache of the backend standard procedure library, kept per asset in `persistentDataPath/procedure_library.json` (atomic write). Full pulls replace the cache. Incremental pulls (`since` = cursor, the newest `updatedAt` in ms ISO) upsert by `procedureKey` and drop archived rows. `Find` matches key, then title, then partial title. `TryBuildPlan` routes stored plans through `ProcedurePlanParser`, with the same clamping and component resolution as AI plans; unknown components are dropped with a warning, and `planId` is set to the `procedureKey`. `BuildPromptList` renders the STORED PROCEDURES block. |
 | `Core/ProcedureRunStore.cs` | `persistentDataPath/procedure_runs/<runId>/run.json` plus `media/*.jpg`, written atomically. Also handles resume detection, abandon and housekeeping. |
 | `Core/*.asmdef` | `Arture.Procedures.Core` with `noEngineReferences`: no Unity APIs are allowed in the core. |
 | `Services/PovCaptureService.cs` | Captures a single frame with the HUD hidden. Single-flight; downsized JPEG, 1024 px at quality 72. `ExternalProvider` is the hook for headset passthrough cameras. |
+| `Services/ProcedureLibrarySync.cs` | Pulls `GET /api/device/procedures?assetCode=…[&since=…]` with `x-arture-ingest-key` (`OpenAIConfig.websiteApiBaseUrl`, `websiteIngestKey`, `assetCode`). Runs 2 s after start, then every 10 min; a transient failure retries after 60 s. Missing config or a permanent 4xx keeps the cache and waits a full cycle. Raises `LibraryChanged` only when something changed. |
 | `Services/ProcedureRunUploader.cs` | Uploads snapshots first, then the run, to arture-appsite. Retries every 45 s. Mutates the **live** run object when the run is on screen. |
 | `Runtime/ProcedureController.cs` | The only mutator, behind one `SemaphoreSlim` gate. Owns the tools, persistence, pinned focus, narration, reconnect recap, transcript, activity feed and knowledge record. `ProcedureBootstrap` adds it to the voice-assistant GameObject. |
-| `Runtime/ProcedurePrompt.cs` | Rules P1–P9, the live state block, the recap, the narration request and the tool schemas. |
-| `UI/*` | Procedural UGUI with no prefabs. `ProcedureHud` picks the layout. `ProcedureHudMobile` covers phone AR; `ProcedureHudSpatial` covers VR (world-space, lazy follow, XR ray and touch). Shared widgets live in `ProcedureWidgets.cs`, and the kit, icons and theme are generated at runtime. |
+| `Runtime/ProcedurePrompt.cs` | Rules P0–P9 (P0: prefer `Procedure_ProposeStored` for a matching STORED PROCEDURES entry), the live state block, the recap, the narration request and the tool schemas. |
+| `UI/*` | Procedural UGUI with no prefabs. `ProcedureHud` picks the layout. Shared widgets live in `ProcedureWidgets.cs`, and the kit, icons and theme are generated at runtime. **Layout rules:** see below. |
 | `Editor/ProcedureLayoutMenu.cs` | **Tools ▸ Arture ▸ Procedure Layout**: Auto, Mobile AR or Spatial (VR panels). |
 | `Tests/Editor/ProcedureCoreTests.cs` | EditMode tests for the state machine, parser and store. |
+| `Tests/Editor/ProcedureLibraryTests.cs` | EditMode tests for the library wire contract and cache: full and incremental merges, archive removal, cursor, restart and corrupt file, `Find`, `TryBuildPlan` and the prompt list. |
+
+### UI layout rules
+
+**Mobile layout (`ProcedureHudMobile`, phone AR).** The camera view is the work surface, so a running procedure uses one bottom dock and leaves the upper screen clear.
+- The dock holds, from the top: an optional step list (chevron, expands upward to 34% of the safe area); a `StepHeaderWidget` whose `TopRow` holds `STEP i / N`, elapsed time, `VoiceChipWidget` and the chevron; then the title, instruction and caution; then `ControlBarWidget` (Back / Log & next / More).
+- `VoiceChipWidget` replaces the old voice pill and activity pill. It shows a coloured dot and one word (Ready, Listening, Speaking, Thinking, Offline), and an AI activity item temporarily replaces the word.
+- The More menu opens just above the dock.
+- Proposed and Summary states use the bottom sheet, with a centred grabber and the lighter `ArtureUiTheme.Scrim` (0.28).
+- The toast sits at the top, below the debug pill.
+
+**VR layout (`ProcedureHudSpatial`).**
+- The panel is 640 units at 0.0009 m per unit, about 0.58 m wide, placed 1.0 m away at -30° yaw.
+- While running it shows the title plus one muted meta line ("● Running · estimate · difficulty · source"), the step header, 3 visible step rows, 1 activity line, the voice card and the controls. Estimate, difficulty and source no longer get their own blocks.
+
+**Chips (`ArtureUiKit.Chip`).** Neutral background; the icon carries the tint, and the pre-start card uses a single accent.
+
+**Pre-start title field.** It pins its height through a `LayoutElement`, because `TMP_InputField` reports a tiny preferred height at layout priority 1.
 
 ---
 
@@ -69,8 +91,13 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 
 ## 4. Where to butt in
 
-- **Steps from your own SOP library instead of the AI**: build a `ProcedurePlan` and call `ProcedureController.Instance.Session.Propose(...)`. To go through the same gate, add a public method on the controller modeled on `ProposeAsync`.
+- **Stored SOP library (implemented)**: SOPs authored on the backend reach the device through `ProcedureLibrarySync` and are cached in `ProcedureLibrary`.
+  - While no procedure is open, the instruction block lists them, up to 20, as `STORED PROCEDURES` (`key: title (steps, min-max min, category)`).
+  - Rule P0 makes the model call `Procedure_ProposeStored(procedure_key)` instead of generating steps with `Procedure_Propose`.
+  - UI code can open one through the gate with `ProcedureController.Instance.ProposeFromLibraryAsync(keyOrTitle, CommandOrigin.Ui)`, and list them with `LibraryProcedures` and `LibraryChanged`. There is no HUD picker yet.
+  - Uploaded runs carry `plan.planId` = `procedureKey` and `knowledgeSource` = the library name.
 - **Headset passthrough snapshots** (Quest PCA, Android XR): set `PovCaptureService.ExternalProvider` to return a JPEG `PovFrame`.
 - **Layout**: set `ProcedureController.SetLayoutMode` or the PlayerPrefs key `arture.procedure.layout` (0 = auto, 1 = mobile, 2 = spatial). Auto selects spatial when an `XRDisplaySubsystem` is running.
 - **New voice commands**: add a spec in `ProcedurePrompt.AllSpecs`, a handler in `ProcedureController.RegisterTools`, and a rule line in `ProcedurePrompt.Rules`.
+- **Backend library pull**: `GET /api/device/procedures?assetCode=&since=` returns `{ procedures: [{ procedureKey, revision, order, category, summary, tools, updatedAt, archivedAt, plan }] }`. `plan` is in the `ProcedurePlan` wire shape. Without `since` only active rows are returned; with `since`, changed rows including archived ones.
 - **Backend**: `POST /api/device/procedure-runs` and `POST /api/device/procedure-media` (arture-appsite, `x-arture-ingest-key`). The run JSON is the `ProcedureRunLog` serialized by Newtonsoft and wrapped as `{ "run": … }`.

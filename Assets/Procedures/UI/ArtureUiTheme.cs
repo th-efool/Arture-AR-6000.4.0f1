@@ -10,7 +10,7 @@ namespace Arture.Procedures
         public static readonly Color PanelRaised = new Color32(0x31, 0x34, 0x3A, 0xFF);
         public static readonly Color PanelSunken = new Color32(0x1C, 0x1E, 0x22, 0xFF);
         public static readonly Color Stroke = new Color(1f, 1f, 1f, 0.08f);
-        public static readonly Color Scrim = new Color(0f, 0f, 0f, 0.45f);
+        public static readonly Color Scrim = new Color(0f, 0f, 0f, 0.28f); // light: the camera view stays readable behind sheets
         public static readonly Color Accent = new Color32(0xFF, 0x8A, 0x1F, 0xFF);
         public static readonly Color AccentSoft = new Color32(0xFF, 0x8A, 0x1F, 0x33);
         public static readonly Color Success = new Color32(0x4A, 0xDE, 0x80, 0xFF);
