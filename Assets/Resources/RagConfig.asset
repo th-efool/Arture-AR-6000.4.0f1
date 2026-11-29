@@ -29,7 +29,7 @@ MonoBehaviour:
   pineconeApiKey: 
   pineconeNamespace: rag-provider-tests
   supabaseUrl: https://hfiogejcvbknwhtvotfz.supabase.co
-  supabaseApiKey: sb_publishable_HqUCMWNAaBI3wa6fRCanrg_9yia5-cr
+  supabaseApiKey: 
   supabaseTable: rag_test_chunks
   supabaseRpcFunction: match_documents
   retrievalMode: 0

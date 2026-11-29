@@ -83,6 +83,10 @@ Always read the specific memory file(s) matching your task before editing code:
 
 ---
 
+## 4b. Secrets: one source (`.env`)
+
+API keys live **only** in the project-root `.env` (gitignored). `Assets/Arture/Config/Editor/ArtureEnvGenerator.cs` turns it into `Assets/Arture/Config/ArtureEnv.g.cs` (gitignored, on editor load, before every build, or **Tools ▸ Arture ▸ Config ▸ Regenerate from .env**), and `ArtureEnvBinder` copies those values into `OpenAIConfig` / `RagConfig` at startup, so every consumer sees the same value. The committed `.asset` files keep key fields blank; non-empty `.env` values always win. Mapping: `OPENAIKEY`→`OpenAIConfig.fallbackOpenAIApiKey`; `SUPABASE_ANON_KEY/URL/TABLE/RPC_FUNCTION`, `PINECONE_API_KEY/INDEX_HOST/NAMESPACE`, `QDRANT_API_KEY/URL/COLLECTION` → the matching `RagConfig` fields. To change a key: edit `.env` and rebuild. Keys are compiled into the app, so anyone with the APK can extract them. Never put keys back in assets, scenes or docs.
+
 ## 5. Mandatory Agent Rules & Memory Maintenance Protocol
 
 1. **Read Before Writing**:

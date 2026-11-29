@@ -119,3 +119,7 @@ Assets/Resources/ArtureRelayConnection.json.meta
 # Environment variables
 .env*
 !.env.example
+
+# Generated from .env by ArtureEnvGenerator (contains secrets)
+Assets/Arture/Config/ArtureEnv.g.cs
+Assets/Arture/Config/ArtureEnv.g.cs.meta
