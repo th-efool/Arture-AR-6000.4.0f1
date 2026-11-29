@@ -19,13 +19,18 @@ public class MachineInteraction : MonoBehaviour
     [SerializeField] private bool showCards = true;
 
     [Header("Highlight & Outline")]
-    [SerializeField] private Color highlightColor = new Color(1f, 0.85f, 0.1f, 1f);
-    [SerializeField] [Range(1f, 16f)] private float outlineWidthPixels = 4.5f;
+    // Warm amber accent (the app's accent family): the selected part keeps its real colours and gets an amber
+    // silhouette + rim; everything else turns into a cool see-through "ghost" (Resources/MachineGhost.shader).
+    [SerializeField] private Color highlightColor = new Color(1f, 0.62f, 0.16f, 1f);
+    [SerializeField] [Range(1f, 16f)] private float outlineWidthPixels = 3.5f;
     [SerializeField] [Range(0f, 3f)] private float bloomGlowIntensity = 1.35f;
     [SerializeField] private Shader focusShader;
 
     [Header("Reveal Internal Components")]
-    [SerializeField] [Range(0.02f, 0.5f)] private float unselectedOpacity = 0.27f;
+    [SerializeField] [Range(0.02f, 0.5f)] private float unselectedOpacity = 0.2f;
+
+    private const string GhostShaderResourcePath = "MachineGhost";
+    private static Shader _ghostShader;
 
     [Header("Auto Reset")]
     [Tooltip("Seconds after an answer is shown before the highlight resets automatically. 0 = never.")]
@@ -1155,7 +1160,8 @@ public class MachineInteraction : MonoBehaviour
     private void ApplySelectedComponentMaterials(Renderer renderer, Material[] originals, Shader shader)
     {
         var updatedMaterials = new Material[originals.Length];
-        Color emissionTint = highlightColor * Mathf.Max(0.35f, bloomGlowIntensity * 0.45f);
+        // A faint warm glow only: the part keeps its own colour so the worker recognises it on the real machine.
+        Color emissionTint = highlightColor * Mathf.Max(0.08f, bloomGlowIntensity * 0.1f);
 
         for (int i = 0; i < originals.Length; i++)
         {
@@ -1174,7 +1180,7 @@ public class MachineInteraction : MonoBehaviour
 
             // Subtle warm lift on base color while preserving original texture & shading identity
             Color baseCol = GetMaterialColor(orig);
-            Color lifted = Color.Lerp(baseCol, highlightColor, 0.28f);
+            Color lifted = Color.Lerp(baseCol, highlightColor, 0.1f);
             lifted.a = 1f;
             SetMaterialColor(copy, lifted);
 
@@ -1259,6 +1265,8 @@ public class MachineInteraction : MonoBehaviour
     {
         var fadedMaterials = new Material[originals.Length];
         float targetAlpha = Mathf.Clamp(unselectedOpacity, 0.02f, 0.85f);
+        if (_ghostShader == null) _ghostShader = Resources.Load<Shader>(GhostShaderResourcePath);
+        bool ghost = _ghostShader != null && _ghostShader.isSupported;
 
         for (int i = 0; i < originals.Length; i++)
         {
@@ -1266,13 +1274,21 @@ public class MachineInteraction : MonoBehaviour
             if (orig == null)
                 continue;
 
-            Material copy = new Material(orig)
+            Material copy;
+            if (ghost)
             {
-                name = orig.name + "_FadedRuntime"
-            };
+                // Blueprint ghost: original colour/texture tinted cool, see-through, bright silhouette edges.
+                copy = new Material(_ghostShader) { name = orig.name + "_FadedRuntime" };
+                Texture tex = orig.HasProperty("_BaseMap") ? orig.GetTexture("_BaseMap") : orig.HasProperty("_MainTex") ? orig.GetTexture("_MainTex") : null;
+                if (tex != null) copy.SetTexture("_BaseMap", tex);
+                copy.SetFloat(ZWriteProp, 0f);
+            }
+            else
+            {
+                copy = new Material(orig) { name = orig.name + "_FadedRuntime" };
+                ConfigureMaterialTransparent(copy);
+            }
             runtimeMaterials.Add(copy);
-
-            ConfigureMaterialTransparent(copy);
 
             Color baseCol = GetMaterialColor(orig);
             baseCol.a = targetAlpha;

@@ -66,6 +66,7 @@ namespace Arture.Machines.Editor
         {
             Directory.CreateDirectory(MaterialFolder);
             Directory.CreateDirectory(PrefabFolder);
+            MeshLibrary.Begin();
             var catalog = MachineCatalogEditor.LoadCatalog();
             var lines = new List<string>();
 
@@ -404,6 +405,186 @@ namespace Arture.Machines.Editor
             return new Vector3(-0.4f, 0.55f, -0.375f);
         }
 
+        // ------------------------------------------------------------------ meshes
+
+        /// <summary>
+        /// Generated meshes (rounded boxes, chamfered cylinders) at real size, shared by dimension and stored as sub-assets
+        /// of one file so prefabs can reference them. Rebuilt from scratch on every factory run.
+        /// </summary>
+        private static class MeshLibrary
+        {
+            private const string Path = "Assets/Arture/Machines/Models/MachineMeshes.asset";
+            private static readonly Dictionary<string, Mesh> Cache = new Dictionary<string, Mesh>();
+
+            public static void Begin()
+            {
+                Cache.Clear();
+                AssetDatabase.DeleteAsset(Path);
+                var root = new Mesh { name = "MachineMeshes" };
+                AssetDatabase.CreateAsset(root, Path);
+            }
+
+            private static Mesh Store(string key, Func<Mesh> make)
+            {
+                if (Cache.TryGetValue(key, out var m) && m != null) return m;
+                m = make();
+                m.name = key;
+                m.RecalculateBounds();
+                AssetDatabase.AddObjectToAsset(m, Path);
+                Cache[key] = m;
+                return m;
+            }
+
+            public static Mesh RoundedBox(Vector3 size)
+            {
+                float r = Mathf.Min(0.014f, Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 0.22f);
+                string key = string.Format(CultureInfo.InvariantCulture, "box_{0:0.####}_{1:0.####}_{2:0.####}", size.x, size.y, size.z);
+                return Store(key, () => BuildRoundedBox(size * 0.5f, r, 3));
+            }
+
+            public static Mesh ChamferedCylinder(float radius, float length)
+            {
+                float b = Mathf.Min(0.006f, Mathf.Min(radius, length * 0.5f) * 0.2f);
+                string key = string.Format(CultureInfo.InvariantCulture, "cyl_{0:0.####}_{1:0.####}", radius, length);
+                return Store(key, () => BuildCylinder(radius, length, b, 40));
+            }
+
+            /// <summary>Six subdivided faces; points near edges are pulled onto quarter-circle bevels of radius <paramref name="r"/>.</summary>
+            private static Mesh BuildRoundedBox(Vector3 h, float r, int steps)
+            {
+                var verts = new List<Vector3>();
+                var norms = new List<Vector3>();
+                var uvs = new List<Vector2>();
+                var tris = new List<int>();
+                Vector3 inner = new Vector3(h.x - r, h.y - r, h.z - r);
+
+                // Coordinates along one axis: bevel arc steps at each end, flat in between.
+                float[] Axis(float half, float innerHalf)
+                {
+                    var list = new List<float>();
+                    for (int k = 0; k <= steps; k++) list.Add(-innerHalf - r * Mathf.Cos(k / (float)steps * Mathf.PI * 0.5f));
+                    for (int k = steps; k >= 0; k--) list.Add(innerHalf + r * Mathf.Cos(k / (float)steps * Mathf.PI * 0.5f));
+                    return list.ToArray();
+                }
+
+                var faces = new (Vector3 n, Vector3 u, Vector3 v)[]
+                {
+                    (Vector3.right, Vector3.forward, Vector3.up), (Vector3.left, Vector3.back, Vector3.up),
+                    (Vector3.up, Vector3.right, Vector3.forward), (Vector3.down, Vector3.right, Vector3.back),
+                    (Vector3.forward, Vector3.left, Vector3.up), (Vector3.back, Vector3.right, Vector3.up),
+                };
+                foreach (var f in faces)
+                {
+                    float hu = Mathf.Abs(Vector3.Dot(h, f.u)), hv = Mathf.Abs(Vector3.Dot(h, f.v)), hn = Mathf.Abs(Vector3.Dot(h, f.n));
+                    float iu = Mathf.Abs(Vector3.Dot(inner, f.u)), iv = Mathf.Abs(Vector3.Dot(inner, f.v));
+                    var us = Axis(hu, iu);
+                    var vs = Axis(hv, iv);
+                    int start = verts.Count;
+                    for (int j = 0; j < vs.Length; j++)
+                    for (int i = 0; i < us.Length; i++)
+                    {
+                        Vector3 p = f.n * hn + f.u * us[i] + f.v * vs[j];
+                        Vector3 q = new Vector3(Mathf.Clamp(p.x, -inner.x, inner.x), Mathf.Clamp(p.y, -inner.y, inner.y), Mathf.Clamp(p.z, -inner.z, inner.z));
+                        Vector3 d = p - q;
+                        Vector3 n = d.sqrMagnitude > 1e-12f ? d.normalized : f.n;
+                        verts.Add(q + n * r);
+                        norms.Add(n);
+                        uvs.Add(new Vector2((us[i] + hu) / (2f * hu), (vs[j] + hv) / (2f * hv)));
+                    }
+                    int w = us.Length;
+                    for (int j = 0; j < vs.Length - 1; j++)
+                    for (int i = 0; i < w - 1; i++)
+                    {
+                        int a = start + j * w + i, b2 = a + 1, c = a + w, d = c + 1;
+                        tris.Add(a); tris.Add(c); tris.Add(b2);
+                        tris.Add(b2); tris.Add(c); tris.Add(d);
+                    }
+                }
+                var mesh = new Mesh();
+                mesh.SetVertices(verts);
+                mesh.SetNormals(norms);
+                mesh.SetUVs(0, uvs);
+                mesh.SetTriangles(tris, 0);
+                FixWinding(mesh);
+                mesh.RecalculateTangents();
+                return mesh;
+            }
+
+            /// <summary>Y-axis cylinder: flat caps, chamfered rims (separate cap normals), smooth sides.</summary>
+            private static Mesh BuildCylinder(float r, float len, float b, int sides)
+            {
+                var verts = new List<Vector3>();
+                var norms = new List<Vector3>();
+                var uvs = new List<Vector2>();
+                var tris = new List<int>();
+                float y0 = -len * 0.5f, y1 = len * 0.5f;
+
+                // Side rings: bottom chamfer, bottom edge, top edge, top chamfer (smooth normals between).
+                var profile = new (float rad, float y, Vector2 n)[]
+                {
+                    (r - b, y0, new Vector2(0.38f, -0.92f)),
+                    (r, y0 + b, new Vector2(1f, 0f)),
+                    (r, y1 - b, new Vector2(1f, 0f)),
+                    (r - b, y1, new Vector2(0.38f, 0.92f)),
+                };
+                int ringStart = verts.Count;
+                for (int p = 0; p < profile.Length; p++)
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s / (float)sides * Mathf.PI * 2f;
+                    var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    verts.Add(dir * profile[p].rad + Vector3.up * profile[p].y);
+                    norms.Add((dir * profile[p].n.x + Vector3.up * profile[p].n.y).normalized);
+                    uvs.Add(new Vector2(s / (float)sides, p / 3f));
+                }
+                int w = sides + 1;
+                for (int p = 0; p < profile.Length - 1; p++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = ringStart + p * w + s, b2 = a + 1, c = a + w, d = c + 1;
+                    tris.Add(a); tris.Add(c); tris.Add(b2);
+                    tris.Add(b2); tris.Add(c); tris.Add(d);
+                }
+                // Caps.
+                foreach (var (y, up) in new[] { (y0, -1f), (y1, 1f) })
+                {
+                    int centre = verts.Count;
+                    verts.Add(new Vector3(0f, y, 0f)); norms.Add(Vector3.up * up); uvs.Add(new Vector2(0.5f, 0.5f));
+                    for (int s = 0; s <= sides; s++)
+                    {
+                        float a = s / (float)sides * Mathf.PI * 2f;
+                        verts.Add(new Vector3(Mathf.Cos(a) * (r - b), y, Mathf.Sin(a) * (r - b)));
+                        norms.Add(Vector3.up * up);
+                        uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f));
+                    }
+                    for (int s = 0; s < sides; s++) { tris.Add(centre); tris.Add(centre + 1 + s); tris.Add(centre + 2 + s); }
+                }
+                var mesh = new Mesh();
+                mesh.SetVertices(verts);
+                mesh.SetNormals(norms);
+                mesh.SetUVs(0, uvs);
+                mesh.SetTriangles(tris, 0);
+                FixWinding(mesh);
+                mesh.RecalculateTangents();
+                return mesh;
+            }
+
+            /// <summary>Makes every triangle's winding agree with its vertex normals (outward faces render, back faces cull).</summary>
+            private static void FixWinding(Mesh mesh)
+            {
+                var v = mesh.vertices;
+                var n = mesh.normals;
+                var t = mesh.triangles;
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    Vector3 face = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]);
+                    Vector3 avg = n[t[i]] + n[t[i + 1]] + n[t[i + 2]];
+                    if (Vector3.Dot(face, avg) < 0f) { int tmp = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = tmp; }
+                }
+                mesh.triangles = t;
+            }
+        }
+
         // ------------------------------------------------------------------ builder
 
         private sealed class Builder
@@ -455,22 +636,32 @@ namespace Arture.Machines.Editor
                 return mat;
             }
 
+            /// <summary>Box with softly bevelled edges (real size mesh, so bevels never stretch).</summary>
             public GameObject Box(Transform parent, string name, Vector3 center, Vector3 size, Material m, Vector3 euler = default)
             {
-                var go = Primitive(PrimitiveType.Cube, parent, name, m);
+                var go = MeshObject(parent, name, MeshLibrary.RoundedBox(size), m);
                 go.transform.localPosition = center;
                 go.transform.localRotation = Quaternion.Euler(euler);
-                go.transform.localScale = size;
                 return go;
             }
 
-            /// <summary>Cylinder of <paramref name="radius"/> and <paramref name="length"/> along the given axis.</summary>
+            /// <summary>Smooth 40-sided cylinder of <paramref name="radius"/> and <paramref name="length"/> along the given axis, chamfered rims.</summary>
             public GameObject Cyl(Transform parent, string name, Vector3 center, float radius, float length, char axis, Material m)
             {
-                var go = Primitive(PrimitiveType.Cylinder, parent, name, m);
+                var go = MeshObject(parent, name, MeshLibrary.ChamferedCylinder(radius, length), m);
                 go.transform.localPosition = center;
                 go.transform.localRotation = axis == 'x' ? Quaternion.Euler(0f, 0f, 90f) : axis == 'z' ? Quaternion.Euler(90f, 0f, 0f) : Quaternion.identity;
-                go.transform.localScale = new Vector3(radius * 2f, length * 0.5f, radius * 2f);
+                return go;
+            }
+
+            private static GameObject MeshObject(Transform parent, string name, Mesh mesh, Material m)
+            {
+                var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(parent, false);
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.GetComponent<MeshRenderer>();
+                r.sharedMaterial = m;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 return go;
             }
 

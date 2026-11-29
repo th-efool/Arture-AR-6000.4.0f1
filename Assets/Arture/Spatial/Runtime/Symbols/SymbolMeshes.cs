@@ -287,6 +287,15 @@ namespace Arture.Spatial
             return b.ToMesh("TargetRing");
         });
 
+        /// <summary>Flat "›" chevron in the XY plane (points +Y, faces -Z): direction marks along a link path.</summary>
+        public static Mesh FlatChevron() => Cached("flatchevron", () =>
+        {
+            var b = new MeshBuilder();
+            b.FlatBar(new Vector2(-0.5f, -0.32f), new Vector2(0f, 0.22f), 0.24f, -0.02f, 0.02f);
+            b.FlatBar(new Vector2(0.5f, -0.32f), new Vector2(0f, 0.22f), 0.24f, -0.02f, 0.02f);
+            return b.ToMesh("FlatChevron");
+        });
+
         /// <summary>Chevron cone for off-screen cues (points +Y).</summary>
         public static Mesh Chevron() => Cached("chevron", () =>
         {

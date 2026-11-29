@@ -104,6 +104,14 @@ namespace Arture.Machines.Editor
             return Path.ChangeExtension(rel, null).Replace('\\', '/');
         }
 
+        /// <summary>Half the plate's depth in its own space (mesh bounds × scale), whatever mesh it uses.</summary>
+        public static float PlateHalfThickness(Transform plate)
+        {
+            var mf = plate.GetComponent<MeshFilter>();
+            float meshHalf = mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.extents.z : 0.5f;
+            return meshHalf * plate.localScale.z;
+        }
+
         // ------------------------------------------------------------------ scene → prefab
 
         [MenuItem("Tools/Arture/Machines/Apply Scene Machine Components To Prefabs")]
@@ -272,7 +280,7 @@ namespace Arture.Machines.Editor
                     {
                         var authoredPos = m.transform.position;
                         var authoredRot = m.transform.rotation;
-                        Vector3 plateFront = m.transform.InverseTransformPoint(plate.position) - new Vector3(0f, 0f, plate.localScale.z * 0.5f);
+                        Vector3 plateFront = m.transform.InverseTransformPoint(plate.position) - new Vector3(0f, 0f, PlateHalfThickness(plate));
                         var local = ArtureMachineFactory.PlateMarkerPose(plateFront);
                         var markerWorld = new Pose(m.transform.TransformPoint(local.position), m.transform.rotation * local.rotation);
                         Arture.Calibration.MarkerAlignment.Compose(markerWorld, calibrations.Get(e.machineId), m.transform.localScale, out var pos, out var rot, out _);

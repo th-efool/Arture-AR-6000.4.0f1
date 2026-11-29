@@ -8006,11 +8006,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MachineInteraction
   showCards: 1
-  highlightColor: {r: 1, g: 0.85, b: 0.1, a: 1}
-  outlineWidthPixels: 4.5
+  highlightColor: {r: 1, g: 0.62, b: 0.16, a: 1}
+  outlineWidthPixels: 3.5
   bloomGlowIntensity: 1.35
   focusShader: {fileID: 4800000, guid: a1b2c3d4e5f6478990123456789abcde, type: 3}
-  unselectedOpacity: 0.27
+  unselectedOpacity: 0.2
   autoClearSeconds: 12
   conversationManager: {fileID: 0}
 --- !u!1 &7921824679456947915

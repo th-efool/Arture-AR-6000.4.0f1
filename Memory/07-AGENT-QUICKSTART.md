@@ -28,6 +28,7 @@ Set once: `$u = "C:\Program Files\Unity\Hub\Editor\6000.4.0f1\Editor\Unity.exe";
 | Compile check | `& $u -batchmode -quit -nographics -projectPath $p` then grep `error CS` |
 | All EditMode tests (~3 min) | `-batchmode -nographics -runTests -testPlatform EditMode -testResults <xml>` (no `-quit`); parse `//test-case[@result='Failed']` |
 | Machine validator (17+ checks) | `-batchmode -quit -nographics -executeMethod MachineInteractionValidator.RunFullValidation`; grep `[FAIL]` |
+| Marketing showcase renders (VR + phone mockups, `Docs/Showcase/*.jpg`, shot list `Docs/Showcase/SHOTLIST.md`) | `-batchmode -executeMethod Arture.Spatial.Editor.ArtureShowcaseHarness.RunBatch -shotsDir <repo>\Docs\Showcase` (GPU; uses an in-memory HDR/long-shadow copy of the URP asset and restores it; afterwards `git checkout -- ProjectSettings/QualitySettings.asset` if Unity re-serialized its format) |
 | Visual review PNGs | `-batchmode -executeMethod Arture.Spatial.Editor.SpatialSnapshotHarness.RunBatch -shotsDir <dir>` (**no** `-nographics`, needs a GPU) |
 | Marker + library + scene setup (all catalog machines) | `-batchmode -nographics -executeMethod Arture.Calibration.Editor.ArtureMarkerTool.SetupBatch` |
 | Machine catalog validator | `-batchmode -nographics -executeMethod Arture.Machines.Editor.MachineCatalogEditor.ValidateBatch`; grep `[FAIL]` (exits 1 on failure) |

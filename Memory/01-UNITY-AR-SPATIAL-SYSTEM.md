@@ -79,7 +79,8 @@ Machine prefabs live in `Assets/Resources/Machines/` (the pump: `Assets/Resource
 3. Add a rule in `ConvoAIMicPermissionStarter.SendEnhancedSessionUpdate()` (`enhancedInstructions`) telling the model *when* to invoke your new tool.
 
 ### Hook C: Customizing Highlighting, X-Ray Opacity, or 3D Cards
-- **Highlight / X-Ray tuning**: Adjust `highlightColor`, `outlineWidthPixels`, `bloomGlowIntensity`, `unselectedOpacity` (`0.27f`), or `autoClearSeconds` (`12f`) in `Assets/Scripts/MachineInteraction.cs`.
+- **Look (since the visual refactor)**: the selected part keeps its **real colours** (10% lift, faint warm emission) with an **amber** (`1, 0.62, 0.16`) screen-space outline + rim (`MachineFocus.shader`); every other part becomes a **blueprint ghost** (`Assets/Resources/MachineGhost.shader`: cool tint, `unselectedOpacity` 0.2, bright fresnel silhouette edges, ZWrite off, queue 3020). If the ghost shader is missing/unsupported it falls back to the old transparent copy of the original material. Validator checks (queue ≥ 3000, `_ZWrite` 0, 0 < alpha < 1) hold for both.
+- **Highlight / X-Ray tuning**: Adjust `highlightColor`, `outlineWidthPixels` (3.5), `bloomGlowIntensity`, `unselectedOpacity` (`0.2f`), or `autoClearSeconds` (`12f`) in `Assets/Scripts/MachineInteraction.cs` (prefabs serialize these: the pump prefab carries the new values).
 - **Card styling / citations**: cards are `TextPanelIndicator`s (`Assets/Arture/Spatial/Runtime/Panels/`); `MachineInteraction.ShowCard` sets title/body/footer (relay citations become the footer). `ShowCards` (serialized `showCards`) turns cards off while keeping highlights. Placement and look are in Memory/05.
 
 

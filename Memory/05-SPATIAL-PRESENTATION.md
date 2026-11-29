@@ -46,7 +46,7 @@ AI tools (Spatial_*, Machine_ShowAnswer/ShowMessage)   ProcedureController (pinn
 | `Runtime/SpatialTools.cs` | Spatial_* tools + prompt rules S1–S6, Wikimedia Commons image search. |
 | `Editor/ArtureQuestSetup.cs` | Install Quest packages, enable Meta OpenXR features, switch Android Quest ↔ Phone. |
 | `Editor/ArtureBuild.cs` | `BuildPhone` / `BuildQuest` → `Builds/Android/*.apk`. If Unity's embedded SDK lacks cmdline-tools it switches to `ANDROID_HOME`/`%LOCALAPPDATA%\Android\Sdk`, and uses the newest `ndk/27.*` there when the install has no embedded NDK (this machine: cmdline-tools 16.0, NDK 27.2.12479018 and CMake 3.22.1 were added to the user SDK). |
-| `Runtime/Symbols/LinkIndicator.cs` | Arched tube between two anchors, arrowheads / flow beads, label at the top. |
+| `Runtime/Symbols/LinkIndicator.cs` | Low path that hugs the parts (lift ≤ 14 cm, nudged toward the viewer), target ring on both ends, flat chevrons (`SymbolMeshes.FlatChevron`) that march source → destination (arrow/flow; static ends for both; none for line), label on the path's midpoint. Replaced the tall arch (read as decoration, not direction). |
 | `Runtime/SpatialTools.Interaction.cs` | Compose, Control, Select, Resize, Preferences tools. |
 | `Core/WorkerPreferences.cs`, `Runtime/WorkerPreferenceStore.cs` | Per-worker preferences model (tested) and persistence. |
 | `Editor/SpatialSnapshotHarness.cs` | Renders 7 review PNGs (phone + headset) through the real tool paths. |
@@ -81,7 +81,7 @@ Slate `rgba(18,21,26,0.90)` + 1.4 dmm light rim, tone colour only on the chip pi
 | Tool | Notes |
 | :--- | :--- |
 | `Machine_Highlight(components[], title?, answer?, labels[]?, tags?)` | `MachineInteraction`: several parts highlighted together, one group card, a **tag** per part (channel `answer.tags`, pinned, cleared with the answer). |
-| `Spatial_ShowSymbol` symbol `tag` / `link` | Tag = dot + name pill on a part. Link = arched 3D tube `component → to`, variant `arrow`/`flow` (moving beads)/`both`/`line`, label at the arch top (`LinkIndicator`). Channel `marks` (stack 10). |
+| `Spatial_ShowSymbol` symbol `tag` / `link` | Tag = dot + name pill on a part. Link = low 3D path `component → to` with end rings, variant `arrow`/`flow` (marching chevrons)/`both`/`line`, label on the path (`LinkIndicator`). Channel `marks` (stack 10). |
 | `Spatial_Compose(highlight[], title?, answer?, labels[]?, items[], keep_existing?)` | Whole answer scene in one call; clears notes/messages/guidance/marks first. Item types: text (stacked on channel `notes`), arrow/sign/hand/tag/link, image, web. |
 | `Spatial_Control(action, target?, value?, text?)` | Media: play/pause/forward/back/seek/restart/speed/faster/slower/zoom_in/zoom_out/zoom/zoom_reset/pan_*/next/previous/show/mute/unmute/close. Web: open/search/youtube/back/forward/reload/scroll_*/close. Target: id, `media`, `web`, else the selected panel, else the newest fitting one. |
 | `Spatial_Select(target \| clear)` | Focus: accent rim on the card; "this/that" commands act on it. Tapping a card (touch or ray) toggles selection too. |
