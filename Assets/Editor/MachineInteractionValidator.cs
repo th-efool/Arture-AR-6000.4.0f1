@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Arture.Spatial;
 using Newtonsoft.Json.Linq;
 using OpenAI;
 using TMPro;
@@ -14,7 +15,6 @@ using UnityEngine.UI;
 public static class MachineInteractionValidator
 {
     private const string WaterPumpPrefabPath = "Assets/Prefabs/WaterPump.prefab";
-    private const string WorldSpaceUIPrefabPath = "Assets/Prefabs/WorldSpaceUI.prefab";
     private const string MachineToolsJsonPath = "Assets/MachineTools.json";
     private const string SampleScenePath = "Assets/Scenes/SampleScene.unity";
     private const string ReportPath = "Temp/MachineInteractionValidationReport.txt";
@@ -70,12 +70,12 @@ public static class MachineInteractionValidator
             focusShader != null ? $"Loaded '{focusShader.name}' (supported={focusShader.isSupported})" : "Resources.Load<Shader>('MachineFocus') returned null");
 
         GameObject pumpPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WaterPumpPrefabPath);
-        WorldSpaceUI uiPrefab = AssetDatabase.LoadAssetAtPath<WorldSpaceUI>(WorldSpaceUIPrefabPath);
         TextAsset toolsJson = AssetDatabase.LoadAssetAtPath<TextAsset>(MachineToolsJsonPath);
+        Shader symbolShader = Resources.Load<Shader>("SpatialSymbol");
 
         AssertCheck("Prefab & Tool Assets Loaded",
-            pumpPrefab != null && uiPrefab != null && toolsJson != null,
-            $"WaterPump={pumpPrefab != null}, WorldSpaceUI={uiPrefab != null}, MachineTools.json={toolsJson != null}");
+            pumpPrefab != null && toolsJson != null && symbolShader != null,
+            $"WaterPump={pumpPrefab != null}, MachineTools.json={toolsJson != null}, SpatialSymbol shader={symbolShader != null}");
 
         bool messageToolRegisteredInSchema = false;
         if (toolsJson != null)
@@ -96,20 +96,6 @@ public static class MachineInteractionValidator
             messageToolRegisteredInSchema,
             $"registered={messageToolRegisteredInSchema}");
 
-        if (uiPrefab != null)
-        {
-            Canvas uiCanvas = uiPrefab.GetComponent<Canvas>();
-            TMP_Text uiText = uiPrefab.GetComponentInChildren<TMP_Text>(true);
-            Vector3 scale = uiPrefab.transform.localScale;
-            RectTransform rt = uiPrefab.GetComponent<RectTransform>();
-            float worldWidth = rt != null ? rt.sizeDelta.x * scale.x : 0f;
-            float worldHeight = rt != null ? rt.sizeDelta.y * scale.y : 0f;
-
-            AssertCheck("WorldSpaceUI Prefab Configuration",
-                uiCanvas != null && uiCanvas.renderMode == RenderMode.WorldSpace && uiText != null && worldWidth > 0.1f && worldWidth < 3.0f,
-                $"renderMode={uiCanvas?.renderMode}, hasTMP={uiText != null}, worldSize=({worldWidth:F2}m x {worldHeight:F2}m)");
-        }
-
         // Open isolated preview scene so SampleScene is never dirtied during testing
         Scene previewScene = EditorSceneManager.NewPreviewScene();
         try
@@ -129,7 +115,7 @@ public static class MachineInteractionValidator
             if (interaction == null)
                 interaction = pumpInstance.AddComponent<MachineInteraction>();
 
-            interaction.LabelPrefab = uiPrefab;
+            interaction.ShowCards = true;
 
             // Snapshot original sharedMaterials for every renderer on the machine
             Renderer[] allRenderers = pumpInstance.GetComponentsInChildren<Renderer>(true);
@@ -156,25 +142,29 @@ public static class MachineInteractionValidator
                 ["component"] = "PumpCasing",
                 ["direction"] = "left"
             });
-            WorldSpaceUI typedLabel = interaction.ActiveLabel;
-            WorldSpaceMessageIcon typedIcon = typedLabel != null
-                ? typedLabel.GetComponentInChildren<WorldSpaceMessageIcon>(true)
-                : null;
-            TMP_Text typeLabel = typedLabel != null
-                ? typedLabel.transform.Find("MessageHeader/MessageTypeLabel")?.GetComponent<TMP_Text>()
-                : null;
-            Image accent = typedLabel != null
-                ? typedLabel.transform.Find("MessageAccent")?.GetComponent<Image>()
-                : null;
-            AssertCheck("Typed Message Card Runtime Layout",
+            TextPanelIndicator typedCard = interaction.ActiveCard;
+            AssertCheck("Typed Message Card (SpatialPresenter)",
                 typedMessage["ok"]?.Value<bool>() == true &&
                 typedMessage["uiDisplayed"]?.Value<bool>() == true &&
-                typedLabel != null && typedLabel.gameObject.scene == previewScene &&
-                typedLabel.TextElement.text == "Check the pump casing before operation." &&
-                typeLabel != null && typeLabel.text == "WARNING" &&
-                typedIcon != null && typedIcon.color == WorldSpaceUI.GetTypeColor(WorldSpaceMessageType.Warning) &&
-                accent != null && accent.color == WorldSpaceUI.GetTypeColor(WorldSpaceMessageType.Warning),
-                $"ok={typedMessage["ok"]}, uiDisplayed={typedMessage["uiDisplayed"]}, scene={typedLabel?.gameObject.scene.name}, type={typeLabel?.text}, icon={typedIcon != null}, accent={accent != null}");
+                typedCard != null && typedCard.gameObject.scene == previewScene &&
+                typedCard.Body == "Check the pump casing before operation." &&
+                typedCard.Tone == Tone.Warning &&
+                typedCard.Anchor != null && typedCard.Anchor.IsAlive,
+                $"ok={typedMessage["ok"]}, uiDisplayed={typedMessage["uiDisplayed"]}, scene={typedCard?.gameObject.scene.name}, tone={typedCard?.Tone}, anchor={typedCard?.Anchor?.Label}");
+
+            JObject arrowMessage = interaction.Machine_ShowMessage(new JObject
+            {
+                ["type"] = "turn_arrow",
+                ["text"] = "Turn the coupling guard bolt clockwise.",
+                ["component"] = "CouplingGuard",
+                ["direction"] = "right"
+            });
+            var arrow = interaction.ActiveSymbol as SymbolIndicator;
+            AssertCheck("Direction Message Adds a 3D Arrow",
+                arrowMessage["ok"]?.Value<bool>() == true && arrow != null &&
+                arrow.SymbolSpec.Arrow == ArrowVariant.RotateClockwise &&
+                arrow.GetComponentsInChildren<MeshRenderer>().Length > 0,
+                $"ok={arrowMessage["ok"]}, arrow={arrow != null}, variant={arrow?.SymbolSpec.Arrow}");
 
             // Find specific component transforms for verification
             Transform electricMotorTr = profile.Components.First(c => c.ComponentValue == (int)MachineDefinitions.CentrifugalWaterPump.ElectricMotor).GameObjectRef.transform;
@@ -229,8 +219,8 @@ public static class MachineInteractionValidator
                 showImpeller["highlighted"]?.Value<bool>() == true &&
                 showImpeller["uiDisplayed"]?.Value<bool>() == true &&
                 impellerOpaque && casingTransparentReveal &&
-                interaction.ActiveLabel != null &&
-                interaction.ActiveLabel.Text.Contains("Impeller"),
+                interaction.ActiveCard != null &&
+                interaction.ActiveCard.Title.Contains("Impeller"),
                 $"impellerOpaque={impellerOpaque}, casingTransparentReveal={casingTransparentReveal} (alpha={casingRenderer.sharedMaterial.color.a:F2}, queue={casingRenderer.sharedMaterial.renderQueue})");
 
             // 4. Test asking a follow-up question about the same component (Impeller)
@@ -244,34 +234,37 @@ public static class MachineInteractionValidator
             });
 
             int activeLabelsInScene = previewScene.GetRootGameObjects()
-                .Sum(go => go.GetComponentsInChildren<WorldSpaceUI>(true).Count(u => u.gameObject.activeInHierarchy));
+                .Sum(go => go.GetComponentsInChildren<TextPanelIndicator>(true).Count(u => u != null && !u.Removing));
 
             AssertCheck("4. Follow-Up Question on Same Component (No Accumulation)",
                 followUpImpeller["ok"]?.Value<bool>() == true &&
-                interaction.ActiveLabel != null &&
-                interaction.ActiveLabel.Text.Contains("Follow-up:") &&
+                interaction.ActiveCard != null &&
+                interaction.ActiveCard.Body.Contains("Follow-up:") &&
                 activeLabelsInScene == 1 &&
                 interaction.OutlineObjects.Count == outlineCountBeforeFollowUp &&
                 interaction.ActiveRuntimeMaterialCount == matCountBeforeFollowUp,
                 $"activeLabels={activeLabelsInScene}, outlines={interaction.OutlineObjects.Count}, runtimeMats={interaction.ActiveRuntimeMaterialCount}");
 
             // 5. Test Transformation Tools while selection is active
-            Vector3 posBefore = interaction.ActiveLabel.transform.position;
+            // The card's anchor follows the highlighted part live (the presenter places the card from it every frame).
+            interaction.ActiveCard.Anchor.TryGetBounds(out Bounds boundsBefore);
+            Vector3 posBefore = boundsBefore.center;
             interaction.Machine_Translate(new JObject { ["x"] = 0.25f, ["y"] = 0.15f, ["z"] = -0.1f });
-            Vector3 posAfterTranslate = interaction.ActiveLabel.transform.position;
+            interaction.ActiveCard.Anchor.TryGetBounds(out Bounds boundsAfterTranslate);
+            Vector3 posAfterTranslate = boundsAfterTranslate.center;
 
             interaction.Machine_Rotate(new JObject { ["axis"] = "y", ["degrees"] = 45f });
             interaction.Machine_SetScale(new JObject { ["multiplier"] = 1.25f });
-            Vector3 posAfterScale = interaction.ActiveLabel.transform.position;
+            interaction.ActiveCard.Anchor.TryGetBounds(out Bounds boundsAfterScale);
 
             AssertCheck("5. Transform Tools (Translate, Rotate, Scale) Follow Selection",
                 Vector3.Distance(posBefore, posAfterTranslate) > 0.2f &&
-                posAfterScale.y > posAfterTranslate.y &&
+                boundsAfterScale.size.magnitude > boundsAfterTranslate.size.magnitude &&
                 interaction.OutlineObjects.All(o => o != null && o.transform.IsChildOf(impellerTr)),
-                $"labelMoved={(posAfterTranslate - posBefore)}, scaledLabelY={posAfterScale.y:F3}");
+                $"anchorMoved={(posAfterTranslate - posBefore)}, scaledSize={boundsAfterScale.size.magnitude:F3}");
 
-            // 6. Test Missing UI Reference Fallback (labelPrefab == null must still highlight!)
-            interaction.LabelPrefab = null;
+            // 6. Cards turned off must still highlight
+            interaction.ShowCards = false;
             JObject showWithoutUI = interaction.Machine_ShowAnswer(new JObject
             {
                 ["component"] = "PumpCasing",
@@ -288,7 +281,7 @@ public static class MachineInteractionValidator
                 interaction.OutlineObjects.Count > 0,
                 $"ok={showWithoutUI["ok"]}, highlighted={showWithoutUI["highlighted"]}, uiDisplayed={showWithoutUI["uiDisplayed"]}, uiError='{showWithoutUI["uiError"]}'");
 
-            interaction.LabelPrefab = uiPrefab;
+            interaction.ShowCards = true;
 
             // 7. Test Invalid Component Requests
             JObject invalidComp = interaction.Machine_ShowAnswer(new JObject
@@ -342,12 +335,12 @@ public static class MachineInteractionValidator
 
             AssertCheck("8. Clear on Next Question & Exact Material Restoration",
                 allMaterialsRestored &&
-                interaction.ActiveLabel == null &&
+                interaction.ActiveCard == null &&
                 interaction.OutlineObjects.Count == 0 &&
                 interaction.ActiveRendererStateCount == 0 &&
                 interaction.ActiveRuntimeMaterialCount == 0 &&
                 remainingOutlines == 0,
-                $"allMaterialsRestored={allMaterialsRestored}, activeLabel={interaction.ActiveLabel != null}, remainingOutlines={remainingOutlines}, runtimeMats={interaction.ActiveRuntimeMaterialCount}");
+                $"allMaterialsRestored={allMaterialsRestored}, activeCard={interaction.ActiveCard != null}, remainingOutlines={remainingOutlines}, runtimeMats={interaction.ActiveRuntimeMaterialCount}");
         }
         finally
         {
@@ -363,12 +356,12 @@ public static class MachineInteractionValidator
             RealtimeConversationManager sceneConvo = UnityEngine.Object.FindAnyObjectByType<RealtimeConversationManager>();
 
             bool sceneConfigured = sceneInteraction != null &&
-                                   sceneInteraction.LabelPrefab != null &&
+                                   sceneInteraction.ShowCards &&
                                    sceneToolBindings != null;
 
             AssertCheck("9. SampleScene Inspector Assignments",
                 sceneConfigured,
-                $"sceneInteraction={sceneInteraction != null}, labelPrefab={sceneInteraction?.LabelPrefab?.name}, toolBindings={sceneToolBindings != null}, convoManager={sceneConvo != null}");
+                $"sceneInteraction={sceneInteraction != null}, showCards={sceneInteraction?.ShowCards}, toolBindings={sceneToolBindings != null}, convoManager={sceneConvo != null}");
         }
 
         logLines.Add($"=== SUMMARY: {passed} Passed, {failed} Failed ===");

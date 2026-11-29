@@ -58,6 +58,7 @@ namespace Arture.Procedures
 
             var panel = ArtureUiKit.Panel(_panelGo.transform, ArtureUiTheme.Panel, _m.Radius, "Panel");
             _panel = panel.rectTransform;
+            Arture.Spatial.SpatialPresenter.RegisterReserved(_panel); // spatial panels never cover the procedure panel
             _panel.anchorMin = _panel.anchorMax = new Vector2(0.5f, 1f);
             _panel.pivot = new Vector2(0.5f, 1f);
             _panel.sizeDelta = new Vector2(PanelWidth, 0f);

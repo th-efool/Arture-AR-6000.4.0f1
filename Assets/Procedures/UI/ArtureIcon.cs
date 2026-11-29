@@ -7,7 +7,9 @@ namespace Arture.Procedures
     {
         None, Tools, Clock, Document, Camera, Mic, MicOff, Check, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
         Play, Close, Edit, More, Steps, Gauge, Warning, Stop, User, Spinner, Note, Sparkle,
-        Send, Trash, Terminal
+        Send, Trash, Terminal,
+        // Spatial presentation (appended so serialized values never shift)
+        Pin, Globe, Image, Info
     }
 
     /// <summary>
@@ -140,6 +142,26 @@ namespace Arture.Procedures
                     p.RectOutline(0.1f, 0.18f, 0.9f, 0.82f);
                     p.Line(0.25f, 0.62f, 0.41f, 0.5f); p.Line(0.41f, 0.5f, 0.25f, 0.38f);
                     p.Line(0.5f, 0.36f, 0.72f, 0.36f);
+                    break;
+                case IconKind.Pin:
+                    p.Ring(0.5f, 0.64f, 0.2f);
+                    p.Line(0.5f, 0.44f, 0.5f, 0.1f, 1.1f);
+                    break;
+                case IconKind.Globe:
+                    p.Ring(0.5f, 0.5f, 0.38f);
+                    p.Line(0.14f, 0.5f, 0.86f, 0.5f, 0.8f);
+                    p.Arc(0.14f, 0.5f, 0.52f, -46f, 46f); p.Arc(0.86f, 0.5f, 0.52f, 134f, 226f);
+                    break;
+                case IconKind.Image:
+                    p.RectOutline(0.12f, 0.18f, 0.88f, 0.82f);
+                    p.Triangle(0.2f, 0.26f, 0.44f, 0.58f, 0.62f, 0.26f);
+                    p.Triangle(0.5f, 0.26f, 0.66f, 0.46f, 0.8f, 0.26f);
+                    p.Disc(0.68f, 0.64f, 0.07f);
+                    break;
+                case IconKind.Info:
+                    p.Ring(0.5f, 0.5f, 0.38f);
+                    p.Line(0.5f, 0.28f, 0.5f, 0.54f, 1.1f);
+                    p.Disc(0.5f, 0.68f, 0.05f);
                     break;
             }
         }

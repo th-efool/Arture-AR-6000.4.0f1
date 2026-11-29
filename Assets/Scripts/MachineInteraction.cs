@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Arture.Spatial;
 using Newtonsoft.Json.Linq;
 using OpenAI;
 using UnityEngine;
@@ -14,9 +15,8 @@ public class MachineInteraction : MonoBehaviour
     private const string FocusShaderName = "Arture/MachineFocus";
 
     [Header("Answer UI")]
-    [SerializeField] private WorldSpaceUI labelPrefab;
-    [SerializeField] private Camera viewerCamera;
-    [SerializeField] private float labelHeight = 0.08f;
+    [Tooltip("Show answer/message cards through the SpatialPresenter (Memory/05). Off = highlight only.")]
+    [SerializeField] private bool showCards = true;
 
     [Header("Highlight & Outline")]
     [SerializeField] private Color highlightColor = new Color(1f, 0.85f, 0.1f, 1f);
@@ -48,7 +48,10 @@ public class MachineInteraction : MonoBehaviour
     private static readonly int ZWriteProp = Shader.PropertyToID("_ZWrite");
 
     private MachineProfile profile;
-    private WorldSpaceUI activeLabel;
+    private TextPanelIndicator activeCard;
+    private Indicator activeSymbol;
+    private readonly List<Indicator> activeTags = new List<Indicator>();
+    private string selectedLabel;
     private GameObject selectedObject;
     private Renderer[] selectedRenderers;
 
@@ -68,13 +71,17 @@ public class MachineInteraction : MonoBehaviour
         public int OriginalRendererPriority;
     }
 
-    public WorldSpaceUI LabelPrefab
+    /// <summary>When false, answers only highlight (the card reports uiDisplayed=false).</summary>
+    public bool ShowCards
     {
-        get => labelPrefab;
-        set => labelPrefab = value;
+        get => showCards;
+        set => showCards = value;
     }
 
-    public WorldSpaceUI ActiveLabel => activeLabel;
+    /// <summary>The answer/message/step card currently owned by this machine (null when none).</summary>
+    public TextPanelIndicator ActiveCard => activeCard;
+    /// <summary>The 3D arrow shown for point_arrow / turn_arrow messages (null when none).</summary>
+    public Indicator ActiveSymbol => activeSymbol;
     public GameObject SelectedObject => selectedObject;
     public IReadOnlyList<GameObject> OutlineObjects => outlineObjects;
     public int ActiveRendererStateCount => rendererStates.Count;
@@ -405,37 +412,23 @@ public class MachineInteraction : MonoBehaviour
         bool uiDisplayed = false;
         string uiError = null;
 
-        if (labelPrefab == null)
+        selectedLabel = selectedName;
+        if (!showCards)
         {
-            uiError = $"WorldSpaceUI 'labelPrefab' is not assigned on MachineInteraction ('{name}').";
+            uiError = $"Answer cards are turned off on MachineInteraction ('{name}').";
             Debug.LogWarning($"[MachineInteraction] {uiError} Highlight was still applied: {highlightApplied}.", this);
         }
         else
         {
-            string formattedLabel = $"{FormatDisplayName(selectedName)}\n{answer}";
-            activeLabel = WorldSpaceUI.Spawn(
-                labelPrefab,
-                GetLabelPosition(),
-                formattedLabel,
-                WorldSpaceMessageType.Info,
-                targetScene: gameObject.scene
-            );
-
-            if (activeLabel == null)
+            SplitCitations(answer, out string body, out string citations);
+            activeCard = ShowCard(FormatDisplayName(selectedName), body, citations, Tone.Info, null);
+            if (activeCard == null)
             {
-                uiError = "Failed to instantiate WorldSpaceUI label prefab.";
+                uiError = "The answer card could not be created.";
                 Debug.LogError($"[MachineInteraction] {uiError}", this);
-            }
-            else if (activeLabel.TextElement == null)
-            {
-                uiError = $"WorldSpaceUI prefab '{labelPrefab.name}' is missing a valid TMP_Text reference.";
-                Debug.LogError($"[MachineInteraction] {uiError}", activeLabel);
-                DestroyRuntimeObject(activeLabel.gameObject);
-                activeLabel = null;
             }
             else
             {
-                UpdateLabel();
                 uiDisplayed = true;
             }
         }
@@ -466,6 +459,108 @@ public class MachineInteraction : MonoBehaviour
         return response;
     }
 
+    /// <summary>Tags currently shown by <see cref="Machine_Highlight"/>.</summary>
+    public IReadOnlyList<Indicator> ActiveTags => activeTags;
+
+    /// <summary>
+    /// Highlights several components at once (comparisons, "which parts carry the load", a step that touches more than
+    /// one part). Optional title/answer → one card for the group; tags (default on for 2+ parts) name each part.
+    /// </summary>
+    [Preserve]
+    public JObject Machine_Highlight(JObject args)
+    {
+        if (!isActiveAndEnabled)
+            return Error("Machine interaction is disabled.");
+        if (profile == null)
+            profile = GetComponent<MachineProfile>();
+        if (profile == null || !Enum.IsDefined(typeof(MachineType), profile.MachineType))
+            return Error("A valid MachineProfile is required.");
+
+        var requested = new List<string>();
+        if (args?["components"] is JArray arr)
+            foreach (var t in arr) { string s = t?.ToString().Trim(); if (!string.IsNullOrEmpty(s) && !requested.Contains(s)) requested.Add(s); }
+        string single = args?.Value<string>("component")?.Trim();
+        if (!string.IsNullOrEmpty(single) && !requested.Contains(single)) requested.Add(single);
+        if (requested.Count == 0)
+            return Error("components is required (exact identifiers from Machine_GetComponents).");
+
+        Type enumType;
+        try { enumType = MachineDefinitions.GetComponentEnumType(profile.MachineType); }
+        catch (Exception ex) { return Error($"Could not resolve this machine's components: {ex.Message}"); }
+
+        var resolved = new List<(string name, GameObject go)>();
+        var unknown = new JArray();
+        foreach (string name in requested)
+        {
+            MachineComponent comp = FindMatchingComponent(name, enumType, out string canonical);
+            if (comp?.GameObjectRef != null && comp.GameObjectRef.activeInHierarchy && !resolved.Exists(r => r.name == canonical))
+                resolved.Add((canonical, comp.GameObjectRef));
+            else if (comp == null) unknown.Add(name);
+        }
+        if (resolved.Count == 0)
+            return new JObject { ["ok"] = false, ["error"] = "None of the components could be found. Call Machine_GetComponents and use exact identifiers.", ["unknown"] = unknown };
+
+        ClearVisuals();
+        selectedObject = resolved[0].go;
+        var renderers = new List<Renderer>();
+        foreach (var r in resolved)
+            foreach (var rr in ResolveComponentRenderers(r.go))
+                if (!renderers.Contains(rr)) renderers.Add(rr);
+        selectedRenderers = renderers.ToArray();
+        string highlightError = null;
+        bool highlighted = selectedRenderers.Length > 0 && ApplySelectionAndRevealEffect(out highlightError);
+        selectedLabel = string.Join(", ", resolved.ConvertAll(r => r.name));
+
+        string title = args?.Value<string>("title")?.Trim();
+        string answer = args?.Value<string>("answer")?.Trim();
+        bool uiDisplayed = false;
+        if (showCards && (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(answer)))
+        {
+            SplitCitations(answer, out string body, out string citations);
+            if (string.IsNullOrEmpty(title))
+                title = resolved.Count <= 3 ? string.Join(" · ", resolved.ConvertAll(r => FormatDisplayName(r.name))) : $"{resolved.Count} parts";
+            activeCard = ShowCard(title, body, citations, Tone.Info, resolved.Count > 1 ? $"{resolved.Count} parts" : null);
+            uiDisplayed = activeCard != null;
+        }
+
+        bool tags = args?.Value<bool?>("tags") ?? resolved.Count > 1;
+        var labels = args?["labels"] as JArray;
+        int tagCount = 0;
+        if (tags && showCards)
+        {
+            var presenter = SpatialPresenter.GetOrCreate(gameObject.scene);
+            for (int i = 0; i < resolved.Count; i++)
+            {
+                var (name, go) = resolved[i];
+                Renderer[] own = ResolveComponentRenderers(go);
+                string label = labels != null && i < labels.Count && !string.IsNullOrWhiteSpace(labels[i]?.ToString()) ? labels[i].ToString() : FormatDisplayName(name);
+                var tag = presenter.ShowGuidance(new SymbolSpec
+                {
+                    Channel = SpatialChannels.AnswerTags,
+                    Kind = IndicatorKind.Tag,
+                    Label = label,
+                    Tone = Tone.Info,
+                    Anchor = new BoundsAnchor(() => EncapsulateRenderers(own) ?? (go != null ? new Bounds(go.transform.position, Vector3.one * 0.05f) : (Bounds?)null), go.transform, name, GetMachineBounds),
+                    Lifetime = LifetimeMode.Pinned
+                });
+                if (tag != null) { activeTags.Add(tag); tagCount++; }
+            }
+        }
+
+        lastAnswerShownUnscaledTime = Time.unscaledTime;
+        var result = new JObject
+        {
+            ["ok"] = highlighted || uiDisplayed || tagCount > 0,
+            ["highlighted"] = highlighted,
+            ["components"] = new JArray(resolved.ConvertAll(r => r.name)),
+            ["uiDisplayed"] = uiDisplayed,
+            ["tags"] = tagCount
+        };
+        if (unknown.Count > 0) result["unknown"] = unknown;
+        if (!string.IsNullOrEmpty(highlightError)) result["highlightError"] = highlightError;
+        return result;
+    }
+
     // Shows a typed, consistently styled message. An optional component anchors the card
     // above that component; component Q&A should use Machine_ShowAnswer to add highlighting.
     [Preserve]
@@ -475,8 +570,11 @@ public class MachineInteraction : MonoBehaviour
             return Error("Machine interaction is disabled.");
 
         string typeName = args?.Value<string>("type");
-        if (!WorldSpaceUI.TryParseMessageType(typeName, out WorldSpaceMessageType messageType))
+        string normalizedType = SpatialParse.Normalize(typeName);
+        if (normalizedType != "info" && normalizedType != "pointarrow" && normalizedType != "turnarrow" &&
+            normalizedType != "alert" && normalizedType != "warning")
             return Error("A valid message type is required: info, point_arrow, turn_arrow, alert, or warning.");
+        Tone tone = SpatialParse.ToneOr(typeName, Tone.Info);
 
         string message = args?.Value<string>("text")?.Trim();
         if (string.IsNullOrWhiteSpace(message))
@@ -523,24 +621,21 @@ public class MachineInteraction : MonoBehaviour
             selectedRenderers = GetComponentsInChildren<Renderer>(true);
 
         string uiError = null;
-        if (labelPrefab == null)
-            uiError = $"WorldSpaceUI 'labelPrefab' is not assigned on MachineInteraction ('{name}').";
+        selectedLabel = string.IsNullOrEmpty(componentName) ? "machine" : componentName;
+        if (!showCards)
+            uiError = $"Message cards are turned off on MachineInteraction ('{name}').";
         else
         {
-            activeLabel = WorldSpaceUI.Spawn(
-                labelPrefab,
-                GetLabelPosition(),
-                message,
-                messageType,
-                direction,
-                targetScene: gameObject.scene
-            );
-            if (activeLabel == null)
-                uiError = "Failed to instantiate or configure the WorldSpaceUI message card.";
+            string chip = normalizedType == "pointarrow" || normalizedType == "turnarrow" ? "Direction" : null;
+            activeCard = ShowCard(null, message, null, tone, chip);
+            if (activeCard == null)
+                uiError = "The message card could not be created.";
+            else if (normalizedType == "pointarrow" || normalizedType == "turnarrow")
+                activeSymbol = ShowDirectionArrow(normalizedType == "turnarrow", direction);
         }
 
         lastAnswerShownUnscaledTime = Time.unscaledTime;
-        bool displayed = activeLabel != null;
+        bool displayed = activeCard != null;
         return new JObject
         {
             ["ok"] = displayed,
@@ -792,14 +887,17 @@ public class MachineInteraction : MonoBehaviour
         try
         {
             string text = string.IsNullOrEmpty(pinned.Body) ? pinned.Header : pinned.Header + "\n" + pinned.Body;
-            WorldSpaceUI.TryParseMessageType(pinned.MessageType, out WorldSpaceMessageType type);
             JObject result = null;
 
             if (pinned.Component != null)
             {
                 result = Machine_ShowAnswer(new JObject { ["component"] = pinned.Component, ["answer"] = pinned.Body });
-                if (activeLabel != null)
-                    activeLabel.ShowMessage(type, text, pinned.Direction);
+                if (activeCard != null)
+                {
+                    // The step card: step header as the title, instruction as the body, step tone on the chip.
+                    activeCard.SetContent(pinned.Header, pinned.Body, null, SpatialParse.ToneOr(pinned.MessageType, Tone.Info), "Step");
+                    SpatialPresenter.Instance?.Touch(activeCard.Id);
+                }
             }
 
             if (result == null || !result.Value<bool>("ok"))
@@ -813,7 +911,7 @@ public class MachineInteraction : MonoBehaviour
                 });
             }
 
-            showingPinned = selectedObject != null || activeLabel != null;
+            showingPinned = selectedObject != null || activeCard != null;
             return result;
         }
         finally
@@ -826,12 +924,7 @@ public class MachineInteraction : MonoBehaviour
     {
         tourParts = null;
         showingPinned = false;
-        if (activeLabel != null)
-        {
-            activeLabel.gameObject.SetActive(false);
-            DestroyRuntimeObject(activeLabel.gameObject);
-            activeLabel = null;
-        }
+        DismissIndicators();
 
         for (int i = outlineObjects.Count - 1; i >= 0; i--)
         {
@@ -932,8 +1025,8 @@ public class MachineInteraction : MonoBehaviour
             if (!IsSupportedValidRenderer(renderer))
                 continue;
 
-            // Never fade or alter WorldSpaceUI canvases if parented under the machine
-            if (renderer.GetComponentInParent<WorldSpaceUI>() != null)
+            // Never fade or alter spatial indicators if one is ever parented under the machine
+            if (renderer.GetComponentInParent<Indicator>() != null)
                 continue;
 
             Material[] originals = renderer.sharedMaterials;
@@ -1170,59 +1263,143 @@ public class MachineInteraction : MonoBehaviour
         mat.EnableKeyword("_SURFACE_TYPE_OPAQUE");
     }
 
-    private Vector3 GetLabelPosition()
+    // ---------------------------------------------------------------- spatial cards & anchors (Memory/05)
+
+    private float machineRenderersRefreshedAt = -999f;
+    private Renderer[] machineRenderers = Array.Empty<Renderer>();
+
+    /// <summary>Bounds of the current selection (highlighted component, or the whole machine for typed messages).</summary>
+    private Bounds? GetSelectionBounds()
     {
-        Bounds componentBounds = new Bounds(
-            selectedObject != null ? selectedObject.transform.position : transform.position,
-            Vector3.zero);
+        Bounds? b = EncapsulateRenderers(selectedRenderers);
+        if (b.HasValue) return b;
+        return selectedObject != null ? new Bounds(selectedObject.transform.position, Vector3.one * 0.05f) : (Bounds?)null;
+    }
 
-        bool hasComponentBounds = false;
-
-        if (selectedRenderers != null)
+    /// <summary>Bounds of the whole machine (cached renderer list, refreshed every 2 s).</summary>
+    public Bounds? GetMachineBounds()
+    {
+        float now = Time.realtimeSinceStartup;
+        if (now - machineRenderersRefreshedAt > 2f || machineRenderers.Length == 0)
         {
-            foreach (Renderer renderer in selectedRenderers)
-            {
-                if (renderer == null)
-                    continue;
-
-                if (!hasComponentBounds)
-                {
-                    componentBounds = renderer.bounds;
-                    hasComponentBounds = true;
-                }
-                else
-                {
-                    componentBounds.Encapsulate(renderer.bounds);
-                }
-            }
+            machineRenderers = GetComponentsInChildren<Renderer>(false);
+            machineRenderersRefreshedAt = now;
         }
+        return EncapsulateRenderers(machineRenderers) ?? new Bounds(transform.position, Vector3.one * 0.1f);
+    }
 
-        // Also compute overall machine top Y so labels for internal components (like Impeller)
-        // are placed above the machine silhouette and never buried inside the machine mesh.
-        float machineTopY = componentBounds.max.y;
-        // Include the whole machine even when no highlight has been applied (typed messages).
-        foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
+    private static Bounds? EncapsulateRenderers(Renderer[] renderers)
+    {
+        if (renderers == null) return null;
+        bool any = false;
+        Bounds b = default;
+        foreach (Renderer r in renderers)
         {
-            if (renderer != null && renderer.gameObject.activeInHierarchy)
-                machineTopY = Mathf.Max(machineTopY, renderer.bounds.max.y);
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || r is LineRenderer) continue;
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
         }
-        foreach (RendererState state in rendererStates)
+        return any ? b : (Bounds?)null;
+    }
+
+    /// <summary>Anchor for a component by (fuzzy) name, for Spatial_* tools. Null when unknown.</summary>
+    public SpatialAnchor CreateComponentAnchor(string requestedName, out string canonicalName)
+    {
+        canonicalName = ResolveComponentIdentifier(requestedName);
+        if (canonicalName == null) return null;
+        Type enumType = MachineDefinitions.GetComponentEnumType(profile.MachineType);
+        MachineComponent component = FindMatchingComponent(canonicalName, enumType, out _);
+        GameObject target = component != null ? component.GameObjectRef : null;
+        if (target == null) return null;
+        Renderer[] renderers = ResolveComponentRenderers(target);
+        return new BoundsAnchor(
+            () => EncapsulateRenderers(renderers) ?? (target != null ? new Bounds(target.transform.position, Vector3.one * 0.05f) : (Bounds?)null),
+            target.transform, canonicalName, GetMachineBounds);
+    }
+
+    /// <summary>Anchor for the whole machine.</summary>
+    public SpatialAnchor CreateMachineAnchor() => new BoundsAnchor(GetMachineBounds, transform, "machine", GetMachineBounds);
+
+    private TextPanelIndicator ShowCard(string title, string body, string footer, Tone tone, string chip)
+    {
+        var presenter = SpatialPresenter.GetOrCreate(gameObject.scene);
+        var card = presenter.ShowText(new TextSpec
         {
-            if (state.Renderer != null)
-            {
-                machineTopY = Mathf.Max(machineTopY, state.Renderer.bounds.max.y);
-            }
+            Channel = SpatialChannels.Answer,
+            Title = title,
+            Body = body,
+            Footer = footer,
+            Tone = tone,
+            ChipText = chip,
+            Anchor = new BoundsAnchor(GetSelectionBounds, selectedObject != null ? selectedObject.transform : transform, selectedLabel, GetMachineBounds),
+            Intent = PlacementIntent.NearTarget,
+            Lifetime = LifetimeMode.Pinned // this component owns the lifecycle (auto clear, speech, pinned step)
+        });
+        if (card != null) card.Removed += OnCardRemoved;
+        return card;
+    }
+
+    /// <summary>point_arrow / turn_arrow messages also get a real 3D arrow on the target.</summary>
+    private Indicator ShowDirectionArrow(bool turn, string direction)
+    {
+        var presenter = SpatialPresenter.GetOrCreate(gameObject.scene);
+        var spec = new SymbolSpec
+        {
+            Channel = "answer.symbol",
+            Kind = IndicatorKind.Arrow,
+            Arrow = turn ? (direction == "left" ? ArrowVariant.RotateCounterClockwise : ArrowVariant.RotateClockwise) : ArrowVariant.Point,
+            Direction = turn ? null : (direction == "forward" ? "away" : direction),
+            Anchor = new BoundsAnchor(GetSelectionBounds, selectedObject != null ? selectedObject.transform : transform, selectedLabel, GetMachineBounds),
+            Lifetime = LifetimeMode.Pinned
+        };
+        return presenter.ShowSymbol(spec);
+    }
+
+    // The user closed the card (X / close dot): treat it like the answer clearing.
+    private void OnCardRemoved(Indicator indicator)
+    {
+        if (indicator == null || indicator != activeCard) return;
+        activeCard = null;
+        ClearAnswer();
+    }
+
+    private void DismissIndicators()
+    {
+        var card = activeCard;
+        var symbol = activeSymbol;
+        activeCard = null;
+        activeSymbol = null;
+        var presenter = SpatialPresenter.Instance;
+        if (card != null)
+        {
+            card.Removed -= OnCardRemoved;
+            if (presenter != null) presenter.Dismiss(card);
+            else DestroyRuntimeObject(card.gameObject);
         }
+        if (symbol != null)
+        {
+            if (presenter != null) presenter.Dismiss(symbol);
+            else DestroyRuntimeObject(symbol.gameObject);
+        }
+        foreach (var tag in activeTags.ToArray())
+        {
+            if (tag == null) continue;
+            if (presenter != null) presenter.Dismiss(tag);
+            else DestroyRuntimeObject(tag.gameObject);
+        }
+        activeTags.Clear();
+    }
 
-        float scaleFactor = Mathf.Max(0.25f, transform.lossyScale.y);
-        float effectiveOffset = labelHeight * scaleFactor;
-        float targetY = Mathf.Max(componentBounds.max.y + effectiveOffset, machineTopY + effectiveOffset * 0.5f);
-
-        return new Vector3(
-            componentBounds.center.x,
-            targetY,
-            componentBounds.center.z
-        );
+    /// <summary>Splits the relay's "Retrieved references:" block off the answer so it shows as the card footer.</summary>
+    private static void SplitCitations(string answer, out string body, out string citations)
+    {
+        body = answer ?? string.Empty;
+        citations = null;
+        const string marker = "Retrieved references:";
+        int i = body.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return;
+        citations = body.Substring(i + marker.Length).Trim().Replace("\n", "  ·  ");
+        body = body.Substring(0, i).TrimEnd();
     }
 
     private void LateUpdate()
@@ -1237,43 +1414,14 @@ public class MachineInteraction : MonoBehaviour
         UpdateLabel();
     }
 
+    // The presenter places the card every frame; here we only drop it when the selection is gone.
     private void UpdateLabel()
     {
-        if (activeLabel == null)
+        if (activeCard == null && activeSymbol == null)
             return;
 
         if (selectedObject == null)
-        {
             ClearAnswer();
-            return;
-        }
-
-        activeLabel.transform.position = GetLabelPosition();
-
-        Camera cam = ResolveViewerCamera();
-        if (cam != null)
-        {
-            Vector3 toLabel = activeLabel.transform.position - cam.transform.position;
-            if (toLabel.sqrMagnitude > 0.0001f)
-            {
-                activeLabel.transform.rotation = Quaternion.LookRotation(toLabel.normalized, Vector3.up);
-            }
-            else
-            {
-                activeLabel.transform.rotation = cam.transform.rotation;
-            }
-        }
-    }
-
-    private Camera ResolveViewerCamera()
-    {
-        if (viewerCamera != null && viewerCamera.isActiveAndEnabled)
-            return viewerCamera;
-
-        if (Camera.main != null)
-            return Camera.main;
-
-        return FindAnyObjectByType<Camera>();
     }
 
     private static string GetDescription(MachineComponent component, Type enumType)

@@ -65,7 +65,9 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 - While running it shows the title plus one muted meta line ("Running · estimate · difficulty · source"), the step header (with `VoiceChipWidget` in its top row; AI activity replaces its word), 3 visible step rows and the controls. There is no activity block and no voice card any more.
 - `ProcedureHudSpatial.CreateWorldCanvas` is internal and shared with the debug console. It takes a pivot and a sorting order.
 
-**Icons.** `IconKind` also has `Send`, `Trash` and `Terminal` (appended at the end, so serialized values do not shift).
+**Icons.** `IconKind` also has `Send`, `Trash` and `Terminal`, then `Pin`, `Globe`, `Image`, `Info` (all appended at the end, so serialized values do not shift).
+
+**Reserved regions.** `ProcedureHudMobile` registers its dock and `ProcedureHudSpatial` its panel with `SpatialPresenter.RegisterReserved`, so spatial cards (Memory/05) never cover them. The pinned step card itself is a `TextPanelIndicator` shown by `MachineInteraction`.
 
 **Voice chip.** `VoiceChipWidget` pins its height (1.9× its text size); without that it stretched to several times the text height next to the chevron.
 
