@@ -291,7 +291,7 @@ namespace Arture.Calibration
             string machine = a != null && a.HasMachine ? a.MachineId : "no machine found";
             string source = a != null && a.HasMachine ? a.CalibrationSource : "-";
             if (_status != null)
-                _status.text = $"Marker: <b>{state}</b>\nMachine: {machine}\nCalibration: {source}";
+                _status.text = $"Marker: <b>{state}</b>" + (a != null && a.HasMarkerPose ? $" ({a.Source})" : "") + $"\nMachine: {machine}\nCalibration: {source}";
             if (_lockButton != null) _lockButton.Set(a != null && a.Locked ? IconKind.Play : IconKind.Check, a != null && a.Locked ? "Unlock" : "Lock");
             if (a != null)
                 foreach (var f in _fields)

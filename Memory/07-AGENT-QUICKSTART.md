@@ -55,7 +55,7 @@ Edit → run the snapshot harness (above) → `Read` the PNGs in the output fold
 
 ## 5. Decisions already made (don't re-litigate)
 
-- Headset target = Meta Quest 3/3S (OpenXR + Meta OpenXR); phone = ARCore. Quest alignment/image tracking not built.
+- Headset target = Meta Quest 3/3S (OpenXR + Meta OpenXR); phone = ARCore. Machine-to-marker alignment: phone = image tracking, Quest = 3-point touch alignment (Memory/06 §2b; same marker frame, camera detection not built).
 - No third-party QR/binary libraries without asking (a DLL install was blocked); own `QrEncoder`.
 - In-app browsing uses the device browser by default; `IWebSurfaceProvider` is the plug-in point for an embedded webview.
 - Procedure step part/card must never be wiped by answers (validator checks 10a-10d).
@@ -69,6 +69,6 @@ Keys live only in the gitignored project-root `.env`. `ArtureEnvGenerator` → g
 
 1. Real-device test of v0.1.x APKs and of marker alignment (print `Builds/Markers/*-print.png` at 20 cm).
 2. Headset: a few overlaps remain at 5+ panels (image panel vs confirm bar); consider collapsing the lowest-priority panel to a chip.
-3. Quest APK build (`ArtureBuild.BuildQuest`) never run; needs a headset to verify.
+3. Quest APK (`ArtureBuild.BuildQuest`) builds, but nothing ran on a headset: verify touch alignment, hand/controller input, panel layout.
 4. Embedded webview provider for in-app web panels (Quest).
 5. Voice control paths (`Spatial_*`, `Procedure_ListStored`) are unit/validator-tested but not exercised end-to-end against the live model.

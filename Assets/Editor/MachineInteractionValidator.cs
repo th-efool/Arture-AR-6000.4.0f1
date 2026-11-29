@@ -384,6 +384,17 @@ public static class MachineInteractionValidator
                 Quaternion.Angle(alignedRot, Quaternion.Euler(0f, 180f, 0f)) < 0.01f && Vector3.Distance(alignedScale, new Vector3(4.5f, 4.5f, 4.5f)) < 1e-4f,
                 $"pos={alignedPos}, rotY={alignedRot.eulerAngles.y:F1}, scale={alignedScale}");
 
+            // 12. Headset touch alignment: three touched points give the same frame as image tracking (+Z up the marker, +X right, +Y toward the viewer).
+            bool tpOk = Arture.Calibration.MarkerAlignment.PoseFromThreePoints(new Vector3(1f, 1f, 2f), new Vector3(1f, 1.1f, 2f), new Vector3(1.1f, 1f, 2f), out Pose touched);
+            bool collinear = !Arture.Calibration.MarkerAlignment.PoseFromThreePoints(Vector3.zero, new Vector3(0f, 0.2f, 0f), new Vector3(0f, 0.4f, 0f), out _);
+            AssertCheck("12. Touch Alignment Pose (wall marker facing the user)",
+                tpOk && collinear &&
+                Vector3.Distance(touched.rotation * Vector3.forward, Vector3.up) < 1e-4f &&
+                Vector3.Distance(touched.rotation * Vector3.right, Vector3.right) < 1e-4f &&
+                Vector3.Distance(touched.rotation * Vector3.up, new Vector3(0f, 0f, -1f)) < 1e-4f &&
+                Vector3.Distance(touched.position, new Vector3(1f, 1f, 2f)) < 1e-4f,
+                $"ok={tpOk}, collinearRejected={collinear}, Z={touched.rotation * Vector3.forward}, X={touched.rotation * Vector3.right}, Y={touched.rotation * Vector3.up}");
+
             interaction.ClearPinnedFocus();
             AssertCheck("10d. Ending the Procedure Clears the Step",
                 interaction.PinnedCard == null && interaction.ActiveRendererStateCount == 0 && interaction.OutlineObjects.Count == 0,

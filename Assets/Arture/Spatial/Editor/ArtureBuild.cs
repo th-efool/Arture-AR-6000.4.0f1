@@ -28,7 +28,12 @@ namespace Arture.Spatial.Editor
         {
             Run(() =>
             {
+                // The Quest switch applies OpenXR validation fixes (landscape only, Vulkan, min SDK, latency): remember the phone
+                // values and put them back afterwards so phone builds stay portrait/GLES.
                 int minSdk = (int)PlayerSettings.Android.minSdkVersion;
+                var orientation = PlayerSettings.defaultInterfaceOrientation;
+                bool useDefaultApis = PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.Android);
+                var apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.Android);
                 try
                 {
                     ArtureQuestSetup.UseQuest();
@@ -37,6 +42,9 @@ namespace Arture.Spatial.Editor
                 }
                 finally
                 {
+                    PlayerSettings.defaultInterfaceOrientation = orientation;
+                    PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, useDefaultApis);
+                    if (!useDefaultApis) PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, apis);
                     PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)minSdk;
                     ArtureQuestSetup.UsePhone();
                     AssetDatabase.SaveAssets();

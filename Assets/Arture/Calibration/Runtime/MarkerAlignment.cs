@@ -65,7 +65,12 @@ namespace Arture.Calibration
         private bool _dirty, _simulated;
         private string _lastLoggedImage;
 
+        private bool _external; // marker pose came from touch alignment (headsets), not from image tracking
+
         public bool Locked { get; private set; }
+
+        /// <summary>Where the current marker pose came from: "image tracking", "touch" (headset) or "simulated".</summary>
+        public string Source => _simulated ? "simulated" : _external ? "touch" : "image tracking";
         public string MachineId => _machineId;
         public MachineCalibration Calibration => _calibration;
         public bool HasMachine => _machine != null;
@@ -90,6 +95,26 @@ namespace Arture.Calibration
 
         // ------------------------------------------------------------------ pure math (tested)
 
+        /// <summary>
+        /// Marker pose from three touched points: the marker centre, the middle of its top edge, the middle of its right edge
+        /// (seen from the front). +Z = centre to top, +X = right (made perpendicular to Z), +Y = cross(Z, X), out of the surface
+        /// toward the viewer. False when the points are too close or nearly in one line.
+        /// </summary>
+        public static bool PoseFromThreePoints(Vector3 center, Vector3 top, Vector3 right, out Pose pose)
+        {
+            pose = default;
+            Vector3 z = top - center;
+            Vector3 x = right - center;
+            if (z.magnitude < 0.03f || x.magnitude < 0.03f) return false;
+            z.Normalize();
+            x = Vector3.ProjectOnPlane(x, z);
+            if (x.magnitude < 0.02f) return false; // nearly collinear
+            x.Normalize();
+            Vector3 y = Vector3.Cross(z, x);
+            pose = new Pose(center, Quaternion.LookRotation(z, y));
+            return true;
+        }
+
         /// <summary>Machine transform for a marker pose and calibration. <paramref name="baseScale"/> is the machine's authored scale.</summary>
         public static void Compose(Pose marker, MachineCalibration c, Vector3 baseScale, out Vector3 position, out Quaternion rotation, out Vector3 scale)
         {
@@ -107,6 +132,17 @@ namespace Arture.Calibration
         }
 
         private void Start() => SetupTracking();
+
+        private float _nextHeadsetCheck;
+
+        // Headsets have no image tracking here: offer touch alignment instead (see HeadsetMarkerAligner).
+        private void EnsureHeadsetAligner()
+        {
+            if (Time.unscaledTime < _nextHeadsetCheck) return;
+            _nextHeadsetCheck = Time.unscaledTime + 2f;
+            if (GetComponent<HeadsetMarkerAligner>() == null && ProcedureHud.IsHeadMountedDisplayRunning())
+                gameObject.AddComponent<HeadsetMarkerAligner>();
+        }
 
         private void OnDestroy()
         {
@@ -165,6 +201,7 @@ namespace Arture.Calibration
 
         private void Update()
         {
+            EnsureHeadsetAligner();
             if (Time.unscaledTime >= _nextFind)
             {
                 _nextFind = Time.unscaledTime + 0.5f;
@@ -227,9 +264,22 @@ namespace Arture.Calibration
             Changed?.Invoke();
         }
 
+        /// <summary>Sets the marker pose from any other source (headset touch alignment). Locks by default.</summary>
+        public void SetMarkerPose(Pose pose, bool lockNow = true)
+        {
+            _simulated = false;
+            _external = true;
+            _raw = _live = _locked = pose;
+            _hasRaw = _hasLive = true;
+            Locked = lockNow;
+            _dirty = true;
+            Changed?.Invoke();
+        }
+
         /// <summary>Unlock and snap to the next sighting of the marker.</summary>
         public void Reacquire()
         {
+            _external = false;
             Locked = false;
             _hasLive = _hasRaw = false;
             _simulated = false;

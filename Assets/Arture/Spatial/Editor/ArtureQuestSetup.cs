@@ -92,6 +92,30 @@ namespace Arture.Spatial.Editor
             EditorApplication.Exit(changed >= 0 ? 0 : 1);
         }
 
+        /// <summary>
+        /// Logs every OpenXR project-validation issue for Android and applies the automatic fixes (the same as the
+        /// "Fix All" button in Project Validation). Returns how many were fixed. Errors left over are logged.
+        /// </summary>
+        [MenuItem("Tools/Arture/Quest/Fix OpenXR Validation Issues")]
+        public static int FixValidationIssues()
+        {
+            var issues = new System.Collections.Generic.List<UnityEngine.XR.OpenXR.Features.OpenXRFeature.ValidationRule>();
+            UnityEditor.XR.OpenXR.OpenXRProjectValidation.GetCurrentValidationIssues(issues, BuildTargetGroup.Android);
+            int fixedCount = 0;
+            foreach (var rule in issues)
+            {
+                Debug.Log($"[ArtureQuestSetup] validation {(rule.error ? "ERROR" : "warning")}: {rule.message}");
+                if (rule.fixIt != null && rule.fixItAutomatic)
+                {
+                    try { rule.fixIt(); fixedCount++; Debug.Log("[ArtureQuestSetup]   fixed: " + rule.fixItMessage); }
+                    catch (Exception ex) { Debug.LogWarning("[ArtureQuestSetup]   fix failed: " + ex.Message); }
+                }
+                else if (rule.error) Debug.LogWarning("[ArtureQuestSetup]   needs manual fix: " + rule.fixItMessage);
+            }
+            AssetDatabase.SaveAssets();
+            return fixedCount;
+        }
+
         [MenuItem("Tools/Arture/Quest/Switch Android to Quest (OpenXR)", priority = 30)]
         public static void UseQuest()
         {
@@ -100,6 +124,7 @@ namespace Arture.Spatial.Editor
             XRPackageMetadataStore.RemoveLoader(manager, ARCoreLoader, BuildTargetGroup.Android);
             bool ok = XRPackageMetadataStore.AssignLoader(manager, OpenXRLoader, BuildTargetGroup.Android);
             EnableQuestFeatures(out _);
+            FixValidationIssues();
             AssetDatabase.SaveAssets();
             Debug.Log(ok
                 ? "[ArtureQuestSetup] Android now builds for Meta Quest (OpenXR). The spatial presenter and procedure HUD switch to the headset layout automatically."
@@ -140,7 +165,9 @@ namespace Arture.Spatial.Editor
             var settings = get?.Invoke(null, new object[] { BuildTargetGroup.Android }) as UnityEngine.Object;
             if (settings == null) { report = "No OpenXR settings for Android yet. Open Project Settings ▸ XR Plug-in Management ▸ OpenXR once."; return 0; }
 
-            var features = settingsType.GetMethod("GetFeatures", Type.EmptyTypes)?.Invoke(settings, null) as Array;
+            var getFeatures = settingsType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "GetFeatures" && !m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+            var features = getFeatures?.Invoke(settings, null) as Array;
             if (features == null) { report = "OpenXR settings returned no features."; return 0; }
 
             int changed = 0;

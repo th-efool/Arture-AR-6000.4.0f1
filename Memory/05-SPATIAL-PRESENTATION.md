@@ -113,6 +113,10 @@ Slate `rgba(18,21,26,0.90)` + 1.4 dmm light rim, tone colour only on the chip pi
 - Passthrough MR by default; XRI hands + Touch controllers; POV snapshots can use the Quest passthrough camera via `PovCaptureService.ExternalProvider` (not wired yet).
 - In-app browsing: the default provider opens Meta Browser / the phone browser. A texture webview plugin can implement `IWebSurfaceProvider` (`CanEmbed = true`) and render into `WebPanelIndicator.Surface`.
 
+### 7b. Quest APK build (verified: builds, 52 MB; never run on a headset)
+
+`ArtureBuild.BuildQuest` = `ArtureQuestSetup.UseQuest` (OpenXR loader + Meta features + `FixValidationIssues`) → build `Builds/Android/Arture-quest.apk` → restore phone state. OpenXR validation insisted on: **Vulkan** (Occlusion, Temporal Pixel Synthesis, passthrough with URP), **Landscape Left** only, **min Android API 32** (Camera feature), latency "Prioritize Input Polling". These auto-fixes change project-wide settings (orientation, Android graphics APIs), so `BuildQuest` snapshots and restores orientation, graphics APIs and min SDK in a `finally`; `git status ProjectSettings` must be clean after a Quest build. Machine-to-marker alignment on Quest: Memory/06 §2b.
+
 ## 8. Where to butt in
 - New indicator kind: subclass `PanelIndicator` or `SymbolIndicator`, add `Show*` on the presenter, a ledger kind group if needed.
 - New symbol shape: add a cached mesh in `SymbolMeshes`, a variant in `SpatialTypes` + alias in `SpatialParse`.

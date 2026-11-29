@@ -2,7 +2,7 @@
 
 > **Scope**: `Assets/Arture/Calibration/**`, `Assets/Resources/MachineCalibrations.json`, the `Marker Alignment` object in `Assets/Scenes/SampleScene.unity`, `Builds/Markers/*-print.png` (generated, not committed).
 > **Update rule**: change marker frame, calibration fields, tracking source, defaults format or the debug panel → update this file.
-> **Status**: implemented and unit/validator-tested; **not yet tested on a physical phone** (needs a printed marker). Phone (ARCore/ARKit) only. Quest has no image tracking in this project yet.
+> **Status**: implemented and unit/validator-tested; **not yet tested on a physical phone or headset** (needs a printed marker). Phone (ARCore/ARKit) uses image tracking; Quest uses **touch alignment** (§2b), because `com.unity.xr.meta-openxr` 2.7 exposes camera images but no image/marker tracking.
 
 ---
 
@@ -26,6 +26,16 @@ CAL debug panel ──edits──► MarkerAlignment.Calibration ──Save defa
 - `machine.localScale = authoredScale * scale` (the pump is authored at ×3 in the scene; `scale` multiplies that)
 - Tested in `MachineInteractionValidator` check 11 (`MarkerAlignment.Compose`).
 
+## 2b. Quest: touch alignment (no camera detection)
+
+`HeadsetMarkerAligner` (auto-added by `MarkerAlignment` when a headset is running) walks the worker through three touches on the printed marker, using a right controller tip (`devicePosition + rotation * forward * 0.05 m`; trigger confirms) or, without controllers, the right index fingertip (XR Hands; pinch confirms):
+
+1. the **centre** of the marker, 2. the **middle of its top edge** (where the TOP arrow points), 3. the **middle of its right edge** (facing the marker).
+
+`MarkerAlignment.PoseFromThreePoints` turns them into the **same marker frame** as image tracking (+Z centre→top, +X right, +Y = cross(Z,X), out toward the viewer), then `SetMarkerPose` locks the machine. Calibration numbers tuned on a phone therefore apply on Quest unchanged (validator check 12 covers the math, including rejecting collinear points). It starts ~3 s after a machine exists and no marker pose is set; **Y** (left controller) restarts, **B** (right) cancels. Cards use the normal spatial presenter; green dots show captured points, an orange dot shows the tip.
+
+Limits: accuracy = how precisely you touch (~1-2 cm) plus the controller tip bias (`ControllerTipForward`, adjust if touches look offset); no live CAL panel in the headset (the panel is a screen overlay): calibrate on a phone, ship the numbers in `MachineCalibrations.json`. A camera-based detector on the Quest passthrough camera (`ARCameraManager` CPU images) is the future upgrade; `MarkerAlignment.SetMarkerPose` is the entry point for it.
+
 ## 3. Files
 
 | File | Role |
@@ -33,6 +43,7 @@ CAL debug panel ──edits──► MarkerAlignment.Calibration ──Save defa
 | `Core/MachineCalibration.cs` | `MachineCalibration` (posXYZ, rotXYZ, scale, markerWidthMeters; `Normalize` clamps) and `CalibrationStore` (shipped defaults + per-device overrides, atomic JSON, corrupt-file safe, `ExportJson`). Unity-free, tested. |
 | `Core/QrEncoder.cs` | Small QR encoder (byte mode, level L, versions 1-5, mask 0) used only to print the label. Tested: Reed-Solomon syndromes, BCH format bits, finder/timing/dark module. No third-party library (a downloaded DLL was refused by the permission classifier; do not re-add one without the user's OK). |
 | `Runtime/MarkerAlignment.cs` | Scene component. Creates an `ARTrackedImageManager` under the XR Origin at start (library set before activation), follows the marker with smoothing, **auto-locks after 3 s of steady tracking**, applies the calibration (also when locked), finds the machine (`MachineInteraction`) every 0.5 s. API: `Lock/Unlock/Reacquire`, `SimulateMarker(InFront)`, `MarkCalibrationEdited`, `ResetToSaved`, `ZeroCalibration`, `SaveAsDefault`, `ExportJson`, `Compose` (static math). Skips headsets and non-phone platforms. |
+| `Runtime/HeadsetMarkerAligner.cs` | Quest touch-alignment wizard (§2b). |
 | `Runtime/CalibrationDebugPanel.cs` | The **CAL** panel (overlay, sort 520). Steppers for 7 values with hold-to-repeat, step size Fine/Medium/Coarse (0.002/0.01/0.05 m, 0.5/2/10°, 0.5/2/10 %), Lock/Unlock, Re-acquire, Reset (to saved), Zero, **Save default**, **Copy JSON**, Simulate marker. Hidden during POV capture. |
 | `Editor/ArtureMarkerTool.cs` | **Tools ▸ Arture ▸ Calibration ▸ Set Up Marker Tracking** (batch: `-executeMethod Arture.Calibration.Editor.ArtureMarkerTool.SetupBatch`): renders the marker PNG, builds `ArtureMarkers.asset` (image named = MachineID, physical width 0.20 m), adds/updates the `Marker Alignment` object in the scene (library referenced there so the AR build includes it), writes `Resources/MachineCalibrations.json` if missing, exports `Builds/Markers/<id>-print.png` (2048 px). |
 | `Tests/Editor/*` | 12 tests: store layering/persistence/corruption, QR structure. |
@@ -51,10 +62,10 @@ CAL debug panel ──edits──► MarkerAlignment.Calibration ──Save defa
 - ARCore scores plain QR codes poorly, hence the feature border; check the image quality score in the Unity Inspector of `ArtureMarkers.asset` (aim 75+). The QR payload is `arture:marker:<MachineID>` for humans and other scanners; tracking itself does not read it.
 - The QR could not be verified with a real scanner in this environment (only structurally tested). The marker tracks regardless.
 - One machine at a time (`maxNumberOfMovingImages = 1`); a marker whose name is not the current machine id is ignored (logged once).
-- Not done: Quest (no image tracking in `com.unity.xr.meta-openxr`; future option is the Passthrough Camera API + own detector), marker-per-machine selection UI, hiding the machine until aligned.
+- Not done: camera-based detection on Quest (touch alignment instead), live CAL panel in the headset, marker-per-machine selection UI, hiding the machine until aligned.
 
 ## 6. Where to butt in
 
 - **Another machine**: give its `MachineProfile.MachineID` a marker: run the tool for that id (extend `SetupAll` to loop machine ids), add its calibration to the defaults JSON.
-- **Different tracking source** (Quest, a QR-decoding fallback, fixed anchors): feed `MarkerAlignment` a pose the same way `HandleImage` does (`_raw`, `_hasRaw`, `_lastSeen`); everything downstream (smoothing, lock, calibration, panel) is source-agnostic.
+- **Different tracking source** (Quest camera detector, fixed anchors): call `MarkerAlignment.SetMarkerPose(pose, lockNow)` (headset path) or feed `HandleImage`-style updates; everything downstream (smoothing, lock, calibration, panel) is source-agnostic.
 - **Voice**: a `Machine_Calibrate`-style tool could call `Lock/Reacquire`; not added (debug-only by design).
