@@ -75,6 +75,7 @@ Unity Scene Load
   - Adjust `voiceSpeed` (default `1.15f`, range `0.5f–1.5f`) on `ConvoAIMicPermissionStarter` or `RealtimeConversationManager`. Setting `ConvoAIMicPermissionStarter.Instance.VoiceSpeed = 1.2f` at runtime immediately dispatches a `session.update` with `audio.output.speed`.
 - **Changing System Instructions / Prompt Rules**:
   - Edit `enhancedInstructions` in `ConvoAIMicPermissionStarter.SendEnhancedSessionUpdate()` (for general AR + RAG sessions) and `RealtimeConversationManager.SendSessionUpdate()` (initial session setup).
+  - Rules 2 and 4 no longer force `Machine_ShowAnswer` for every component question: one part → `Machine_ShowAnswer`; several parts / mixed visuals → `Machine_Highlight` / `Spatial_Compose` (a rule that said "ALWAYS ShowAnswer" kept the model on the single-card path). Dynamic blocks are appended through `RegisterInstructionProvider` (procedure rules, `SPATIAL INDICATORS` S1–S6, per-worker `TECHNICIAN PREFERENCES`); `RequestSessionRefresh()` resends them. Details: Memory/04 (procedures), Memory/05 (spatial).
 - **Adding Quick Test Chips or HUD Controls**:
   - Edit `ConvoAIDebugOverlay.OnGUI()` around the `// Quick Preset Chips for Arture` section and call `SendTypedText("...")`.
 - **Switching Between Direct OpenAI Mode and Arture Relay Mode**:

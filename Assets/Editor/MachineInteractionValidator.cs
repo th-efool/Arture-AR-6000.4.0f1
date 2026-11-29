@@ -374,6 +374,16 @@ public static class MachineInteractionValidator
             AssertCheck("10c. Step Stays After the Answer Clears; Cleared with the Procedure",
                 interaction.ActiveCard == null && interaction.PinnedCard != null && stepStillHighlighted && interaction.ActiveTags.Count == 0,
                 $"activeCard={interaction.ActiveCard != null}, pinnedCard={interaction.PinnedCard != null}, stepStillHighlighted={stepStillHighlighted}");
+            // 11. Marker alignment math: marker on a wall (+Y out of the wall, +Z up), rotated 90° about world Y at (2,1,3).
+            var markerPose = new Pose(new Vector3(2f, 1f, 3f), Quaternion.Euler(0f, 90f, 0f));
+            var cal = new Arture.Calibration.MachineCalibration { posX = 0.5f, posY = 0.25f, posZ = -1f, rotY = 90f, scale = 1.5f };
+            Arture.Calibration.MarkerAlignment.Compose(markerPose, cal, new Vector3(3f, 3f, 3f), out Vector3 alignedPos, out Quaternion alignedRot, out Vector3 alignedScale);
+            Vector3 expectedPos = new Vector3(2f, 1f, 3f) + Quaternion.Euler(0f, 90f, 0f) * new Vector3(0.5f, 0.25f, -1f); // = (1, 1.25, 2.5)
+            AssertCheck("11. Marker Alignment Math (offset, rotation, scale in the marker frame)",
+                Vector3.Distance(alignedPos, expectedPos) < 1e-4f && Vector3.Distance(alignedPos, new Vector3(1f, 1.25f, 2.5f)) < 1e-4f &&
+                Quaternion.Angle(alignedRot, Quaternion.Euler(0f, 180f, 0f)) < 0.01f && Vector3.Distance(alignedScale, new Vector3(4.5f, 4.5f, 4.5f)) < 1e-4f,
+                $"pos={alignedPos}, rotY={alignedRot.eulerAngles.y:F1}, scale={alignedScale}");
+
             interaction.ClearPinnedFocus();
             AssertCheck("10d. Ending the Procedure Clears the Step",
                 interaction.PinnedCard == null && interaction.ActiveRendererStateCount == 0 && interaction.OutlineObjects.Count == 0,

@@ -129,6 +129,15 @@ namespace Arture.Spatial.Editor
                 var media = SpatialPresenter.Instance.ShowMedia(new MediaSpec { Channel = SpatialChannels.Media, Caption = "Seal diagram", Items = { new MediaItem { Url = "local://sample" } } });
                 if (media != null && image != null) media.ShowTexture(image, "Sample image · Wikimedia Commons");
             };
+            GameObject calPanel = null;
+            Shot(rig, dir, "calibration_panel", SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, () =>
+            {
+                calPanel = new GameObject("CalibrationPanelPreview");
+                var panel = calPanel.AddComponent<Arture.Calibration.CalibrationDebugPanel>();
+                panel.UseCaptureCamera(rig.Camera, true);
+                panel.RefreshNow();
+            });
+            if (calPanel != null) UnityEngine.Object.DestroyImmediate(calPanel);
             Shot(rig, dir, "phone_5_procedure_multi", SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, procedureMulti);
             Shot(rig, dir, "headset_5_procedure_multi", SpatialMedium.Headset, 1920, 1080, 72f, HeadsetView, procedureMulti);
             Shot(rig, dir, "closeup_link_tags", SpatialMedium.Headset, 1600, 1200, 50f, CloseView, () =>

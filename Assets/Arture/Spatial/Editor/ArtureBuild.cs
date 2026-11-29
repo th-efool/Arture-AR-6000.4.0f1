@@ -19,6 +19,10 @@ namespace Arture.Spatial.Editor
         [MenuItem("Tools/Arture/Build/Android Phone APK (ARCore)", priority = 50)]
         public static void BuildPhone() => Run(() => Build("Arture-phone.apk"));
 
+        /// <summary>Development build: shows the CAL calibration panel (Debug.isDebugBuild) for aligning the machine to its marker.</summary>
+        [MenuItem("Tools/Arture/Build/Android Phone APK - calibration debug (development)", priority = 52)]
+        public static void BuildPhoneCalibration() => Run(() => Build("Arture-phone-calibration.apk", BuildOptions.Development));
+
         [MenuItem("Tools/Arture/Build/Meta Quest APK (OpenXR)", priority = 51)]
         public static void BuildQuest()
         {
@@ -102,7 +106,7 @@ namespace Arture.Spatial.Editor
             Debug.Log("[ArtureBuild] Using Android NDK at " + best);
         }
 
-        private static bool Build(string fileName)
+        private static bool Build(string fileName, BuildOptions buildOptions = BuildOptions.None)
         {
             EnsureAndroidSdk();
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
@@ -115,7 +119,7 @@ namespace Arture.Spatial.Editor
                 locationPathName = Path.Combine(OutDir, fileName),
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,
-                options = BuildOptions.None
+                options = buildOptions
             };
             EditorUserBuildSettings.buildAppBundle = false;
             BuildReport report = BuildPipeline.BuildPlayer(options);
