@@ -20,7 +20,8 @@ MachineInteraction.cs  (on WaterPump root GameObject, requires MachineProfile.cs
    ├──► Reads component registry from MachineProfile.cs + MachineDefinitions.cs
    ├──► Applies Focus Shader (Arture/MachineFocus) + inverted-hull outline to target part
    ├──► Fades all non-selected machine parts to 27% opacity (X-Ray reveal for internal parts like Impeller)
-   └──► Spawns/updates WorldSpaceUI.cs floating 3D card anchored above the highlighted component's bounds
+   └──► Asks SpatialPresenter (Memory/05) for a card anchored to the component (leader line, per-medium placement);
+        point_arrow / turn_arrow messages also get a 3D arrow on the part
 ```
 
 ---
@@ -34,9 +35,8 @@ MachineInteraction.cs  (on WaterPump root GameObject, requires MachineProfile.cs
 | `Assets/Scripts/MachineComponent.cs` | `MachineComponent` (Serializable) | Maps a single enum integer (`ComponentValue`) to a child `GameObjectRef` mesh in the prefab hierarchy and an optional custom description override. |
 | `Assets/Scripts/MachineProfileKnowledgeSource.cs` | `MachineProfileKnowledgeSource : KnowledgeSyncSourceComponent` | Mirrors scene `MachineProfile` twins (identity, type, per-component descriptions) into the offline RAG store as source `machines.scene` (30 s rescan, no-op when no twin is placed). `ArtureKnowledgeSync` attaches it to the RAG bridge GameObject on every `sceneLoaded`. When adding a machine type, its component descriptions become searchable automatically. |
 | `Assets/Scripts/ArtureKnowledgeSync.cs` | `ArtureKnowledgeSync` (static) | Runtime wiring of the offline store, on every `sceneLoaded`: the machine-profile source, backend machine and maintenance pull sources plus the notes backup sink (when `websiteApiBaseUrl` and `websiteIngestKey` are set), and the `save_field_note` voice tool. Details are in `Memory/03`. |
-| `Assets/Scripts/MachineInteraction.cs` | `MachineInteraction : MonoBehaviour` | `[DefaultExecutionOrder(-120)]`. Implements all `Machine_*` AI tool methods, manages material state snapshots (`RendererState`), creates inverted-hull outline meshes, fades unselected renderers (`unselectedOpacity = 0.27f`), spawns `WorldSpaceUI` labels, and auto-resets after `autoClearSeconds = 12f` or when `OnUserSpeaking(true)` fires. |
-| `Assets/Scripts/WorldSpaceUI.cs` | `WorldSpaceUI : MonoBehaviour` | 3D world-space canvas card that billboards toward `viewerCamera`, displays component title + AI answer + manual citations (`Retrieved references: ...`), and draws a spatial attachment to the target part. |
-| `Assets/Scripts/WorldSpaceMessageIcon.cs` | `WorldSpaceMessageIcon : MonoBehaviour` | Manages visual status icons (`info`, `warning`, `alert`, `direction`) on `WorldSpaceUI` cards. |
+| `Assets/Scripts/MachineInteraction.cs` | `MachineInteraction : MonoBehaviour` | `[DefaultExecutionOrder(-120)]`. Implements all `Machine_*` AI tool methods, manages material state snapshots (`RendererState`), creates inverted-hull outline meshes, fades unselected renderers (`unselectedOpacity = 0.27f`), shows cards/arrows through `SpatialPresenter` (Memory/05), and auto-resets after `autoClearSeconds = 12f` or when `OnUserSpeaking(true)` fires. |
+| `Assets/Arture/Spatial/**` | `SpatialPresenter` + indicators | Shows the answer/message cards and 3D arrows for the `Machine_*` tools (and the `Spatial_*` tools). `WorldSpaceUI`/`WorldSpaceMessageIcon`/`WorldSpaceUI.prefab` were removed. See **Memory/05**. |
 | `Assets/Editor/MachineProfileEditor.cs` | `MachineProfileEditor : Editor` | Custom Unity Inspector for `MachineProfile` that auto-populates the component slots from the selected `MachineType` enum. |
 | `Assets/Editor/MachineInteractionValidator.cs` | `MachineInteractionValidator` | Editor validation utility verifying that every enum value on the prefab has a valid `GameObjectRef` and `Renderer`. |
 
@@ -49,7 +49,7 @@ All methods below are marked `[Preserve]` for IL2CPP/Quest builds, take a single
 | Tool Name | Input Arguments (`JObject`) | Behavior & Return Payload |
 | :--- | :--- | :--- |
 | **`Machine_GetComponents`** | `{}` *(none)* | Returns `{ ok, machineId, machine, machineType, components: [{ component, description, canHighlight }] }`. **Prompt Rule 1** forces the AI to call this before answering part questions. |
-| **`Machine_ShowAnswer`** | `{ "component": "<EnumName>", "answer": "<Plain text>" }` | Highlights `component` in amber (`highlightColor`), fades other parts to `0.27` opacity, spawns `WorldSpaceUI` above the component bounds, and returns `{ ok, component, highlighted, uiDisplayed, highlightError, uiError }`. **Note**: `RealtimeConversationManager.ExecuteToolCallIfReady` automatically appends `KnowledgeSourcesSummary` (when Relay RAG is active) to `args["answer"]`. |
+| **`Machine_ShowAnswer`** | `{ "component": "<EnumName>", "answer": "<Plain text>" }` | Highlights `component` in amber (`highlightColor`), fades other parts to `0.27` opacity, shows a `SpatialPresenter` card anchored to the component (leader line), and returns `{ ok, component, highlighted, uiDisplayed, highlightError, uiError }`. **Note**: `RealtimeConversationManager.ExecuteToolCallIfReady` automatically appends `KnowledgeSourcesSummary` (when Relay RAG is active) to `args["answer"]`. |
 | **`Machine_ShowMessage`** | `{ "type": "info\|warning\|alert\|direction", "message": "<Text>", "component": "<OptionalEnumName>" }` | Displays a standalone spatial warning/alert/direction card above a specific part or the whole machine without triggering a full component Q&A highlight. |
 | **`Machine_SetScale`** | `{ "scale": 1.25 }` *(or `x, y, z`)* | Scales the 3D machine transform uniformly or per-axis (clamped to safe bounds). |
 | **`Machine_Rotate`** | `{ "axis": "X\|Y\|Z", "degrees": 45 }` *(or `x, y, z`)* | Rotates the machine around its spatial pivot so the technician can inspect hidden angles. |
@@ -78,7 +78,7 @@ All methods below are marked `[Preserve]` for IL2CPP/Quest builds, take a single
 
 ### Hook C: Customizing Highlighting, X-Ray Opacity, or 3D Cards
 - **Highlight / X-Ray tuning**: Adjust `highlightColor`, `outlineWidthPixels`, `bloomGlowIntensity`, `unselectedOpacity` (`0.27f`), or `autoClearSeconds` (`12f`) in `Assets/Scripts/MachineInteraction.cs`.
-- **Card styling / citations**: Edit `Assets/Scripts/WorldSpaceUI.cs` where title, body text, and citation footers are formatted.
+- **Card styling / citations**: cards are `TextPanelIndicator`s (`Assets/Arture/Spatial/Runtime/Panels/`); `MachineInteraction.ShowCard` sets title/body/footer (relay citations become the footer). `ShowCards` (serialized `showCards`) turns cards off while keeping highlights. Placement and look are in Memory/05.
 
 
 ### Conversation and walkthrough behavior

@@ -51,7 +51,7 @@ namespace Arture.Spatial
         public const float DmmLeaderDot = 6f;
 
         public const float HeadsetTextWidth = 460f;
-        public const float HeadsetMediaWidth = 620f;
+        public const float HeadsetMediaWidth = 520f;
         public const float HeadsetWebWidth = 560f;
         public const float HeadsetBarGap = 22f;
 

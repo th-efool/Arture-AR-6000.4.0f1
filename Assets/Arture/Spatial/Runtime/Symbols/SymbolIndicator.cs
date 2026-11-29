@@ -122,22 +122,47 @@ namespace Arture.Spatial
         }
 
         private readonly Dictionary<Renderer, Color> _baseColors = new Dictionary<Renderer, Color>();
+        private readonly HashSet<Renderer> _plates = new HashSet<Renderer>();
+        private TextMeshPro _glyph;
 
-        private void AddGlyphText(string text, Vector2 box, Color color)
+        /// <summary>Rim-lit translucent look (coach hand).</summary>
+        protected bool Ghost;
+
+        // Text sizes are explicit (not auto-sized): autosizing on tiny 3D text never resolves in edit mode.
+        // TMP 3D: fontSize 10 ≈ 1 world unit line height at scale 1 (the symbol's unit space).
+        private TextMeshPro MakeText(Transform parent, string text, Vector2 box, float fontSize, Color color, bool bold)
         {
-            var go = new GameObject("Glyph");
-            go.transform.SetParent(Visual, false);
-            go.transform.localPosition = new Vector3(0f, 0f, -0.05f);
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
             var t = go.AddComponent<TextMeshPro>();
             t.text = text;
             t.alignment = TextAlignmentOptions.Center;
-            t.fontStyle = FontStyles.Bold;
+            t.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
             t.color = color;
-            t.enableAutoSizing = true;
-            t.fontSizeMin = 0.05f;
-            t.fontSizeMax = 10f;
+            t.enableAutoSizing = false;
+            t.fontSize = fontSize;
+            t.characterSpacing = bold ? 2f : 1f;
             t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.overflowMode = TextOverflowModes.Overflow;
             t.rectTransform.sizeDelta = box;
+            // Draw after the translucent plates/symbol meshes (they sit in a later queue) so text is never dimmed.
+            var mr = t.GetComponent<MeshRenderer>();
+            if (mr != null) mr.sortingOrder = 10;
+            if (t.fontSharedMaterial != null)
+            {
+                var mat = new Material(t.fontSharedMaterial) { renderQueue = 3100, hideFlags = HideFlags.DontSave };
+                t.fontSharedMaterial = mat;
+                go.AddComponent<MaterialOwner>().Material = mat;
+            }
+            t.ForceMeshUpdate();
+            return t;
+        }
+
+        private void AddGlyphText(string text, Vector2 box, Color color)
+        {
+            _glyph = MakeText(Visual, text, box, 2.6f, color, true);
+            // In front of the plate (the plate faces -Z); flipped so it reads correctly from the viewer side.
+            _glyph.transform.localPosition = new Vector3(0f, 0f, -0.05f);
         }
 
         private void BuildLabel()
@@ -155,24 +180,18 @@ namespace Arture.Spatial
             root.transform.SetParent(transform, false);
             _labelRoot = root.transform;
             // Text over passthrough always gets a slate backing plate.
-            var plate = new MeshBuilder { Color = SpatialStyle.Slate };
-            plate.ConvexPrism(new[] { new Vector2(-0.8f, -0.17f), new Vector2(-0.8f, 0.17f), new Vector2(0.8f, 0.17f), new Vector2(0.8f, -0.17f) }, 0f, 0.01f);
+            var plate = new MeshBuilder { Color = new Color(SpatialStyle.Slate.r, SpatialStyle.Slate.g, SpatialStyle.Slate.b, 0.92f) };
+            plate.ConvexPrism(MeshBuilder.Stadium(1.6f, 0.34f), 0f, 0.01f);
             var plateMesh = plate.ToMesh("LabelPlate");
             var pr = AddMesh(_labelRoot, plateMesh, Color.white);
             pr.gameObject.AddComponent<MeshOwner>().Mesh = plateMesh;
+            _plates.Add(pr);
 
-            var tgo = new GameObject("Text");
-            tgo.transform.SetParent(_labelRoot, false);
-            tgo.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            _label = tgo.AddComponent<TextMeshPro>();
-            _label.text = text.Trim();
-            _label.alignment = TextAlignmentOptions.Center;
-            _label.color = SpatialStyle.Text;
-            _label.enableAutoSizing = true;
-            _label.fontSizeMin = 0.05f;
-            _label.fontSizeMax = 2f;
-            _label.textWrappingMode = TextWrappingModes.NoWrap;
-            _label.rectTransform.sizeDelta = new Vector2(1.5f, 0.26f);
+            _label = MakeText(_labelRoot, text.Trim(), new Vector2(1.5f, 0.3f), 1.7f, SpatialStyle.Text, true);
+            _label.transform.localPosition = new Vector3(0f, -0.01f, -0.012f);
+            // Size the plate to the text so short labels get a short pill.
+            float w = Mathf.Clamp(_label.preferredWidth + 0.24f, 0.5f, 1.8f);
+            pr.transform.localScale = new Vector3(w / 1.6f, 1f, 1f);
         }
 
         public override void Tick(Camera cam, float dt)
@@ -200,7 +219,8 @@ namespace Arture.Spatial
             float maxSize = 2f * dist * Mathf.Tan(maxDeg * 0.5f * Mathf.Deg2Rad);
             Size = Mathf.Clamp(BaseSize, minSize, maxSize);
 
-            float t = Application.isPlaying ? Time.realtimeSinceStartup - _born : 0f;
+            // Edit-mode previews (validator, snapshots) show a representative mid-motion frame.
+            float t = Application.isPlaying ? Time.realtimeSinceStartup - _born : 0.6f;
             Pose(cam.transform, t, dt);
             PoseLabel(cam.transform);
 
@@ -227,7 +247,7 @@ namespace Arture.Spatial
 
             if (Kind == IndicatorKind.Sign)
             {
-                Vector3 pos = p + n * (s * 0.35f) + up * (s * 0.25f);
+                Vector3 pos = p + (eye - p).normalized * Mathf.Max(s * 0.6f, 0.04f) + up * (s * 0.3f);
                 float pulse = 1f + 0.04f * Mathf.Sin(t * 3f);
                 Visual.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - eye, up));
                 Visual.localScale = Vector3.one * s * pulse;
@@ -286,7 +306,9 @@ namespace Arture.Spatial
         {
             if (_labelRoot == null) return;
             Vector3 eye = head.position;
-            Vector3 pos = _lastPoint + _lastNormal * (Size * 0.35f) - Vector3.up * (Size * 0.75f);
+            // Step toward the viewer (not just along the box normal) so the label never sinks into the machine.
+            Vector3 toEye = (eye - _lastPoint).normalized;
+            Vector3 pos = _lastPoint + toEye * Mathf.Max(Size * 0.9f, 0.06f) - Vector3.up * (Size * 0.7f);
             _labelRoot.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - eye, Vector3.up));
             _labelRoot.localScale = Vector3.one * Size * 0.9f;
         }
@@ -345,10 +367,12 @@ namespace Arture.Spatial
                 Color c = _baseColors.TryGetValue(r, out var bc) ? bc : Color.white;
                 c.a *= _alpha;
                 _mpb.SetColor("_Color", c);
+                _mpb.SetFloat("_Ghost", Ghost && !_plates.Contains(r) ? 1f : 0f);
+                _mpb.SetFloat("_Shade", _plates.Contains(r) ? 0f : 0.32f);
                 r.SetPropertyBlock(_mpb);
             }
             if (_label != null) _label.alpha = _alpha;
-            foreach (var t in Visual != null ? Visual.GetComponentsInChildren<TextMeshPro>() : System.Array.Empty<TextMeshPro>()) t.alpha = _alpha;
+            if (_glyph != null) _glyph.alpha = _alpha;
         }
 
         public override string Describe() => Spec != null ? Spec.Describe() : Kind.ToString();
@@ -376,6 +400,13 @@ namespace Arture.Spatial
         private SymbolIndicator _symbol;
         public void Init(SymbolIndicator symbol) => _symbol = symbol;
         private void Update() { if (_symbol != null) _symbol.FadeStep(Time.unscaledDeltaTime); }
+    }
+
+    /// <summary>Destroys a runtime-generated material with its object.</summary>
+    public sealed class MaterialOwner : MonoBehaviour
+    {
+        public Material Material;
+        private void OnDestroy() { if (Material != null) SpatialStyle.DestroySafe(Material); }
     }
 
     /// <summary>Destroys a runtime-generated mesh with its object.</summary>

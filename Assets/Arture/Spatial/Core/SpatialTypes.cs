@@ -133,8 +133,8 @@ namespace Arture.Spatial
             switch (sign)
             {
                 case SignVariant.Stop: return Tone.Stop;
-                case SignVariant.Alert: case SignVariant.Electrical: case SignVariant.NoTouch: return Tone.Alert;
-                case SignVariant.Warning: case SignVariant.Hot: return Tone.Warning;
+                case SignVariant.Alert: case SignVariant.NoTouch: return Tone.Alert;
+                case SignVariant.Warning: case SignVariant.Hot: case SignVariant.Electrical: return Tone.Warning;
                 case SignVariant.Ok: return Tone.Success;
                 case SignVariant.Notice: return Tone.Notice;
                 default: return Tone.Info;

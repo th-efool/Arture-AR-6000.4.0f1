@@ -40,11 +40,12 @@ namespace Arture.Spatial
         private const float FollowDeadZoneDeg = 15f;   // lazy-follow dead zone for unanchored panels
         private const float FollowMoveMeters = 0.5f;
         private const float KeepInvalidSlotSeconds = 0.4f;
-        private const float MaxYaw = 55f, MinPitch = -35f, MaxPitch = 12f;
+        private const float MaxYaw = 70f, MinPitch = -40f, MaxPitch = 14f;
         private const float ReadingPitch = -8f;
 
         private readonly SpatialPresenter _presenter;
         private readonly List<ARect> _occupied = new List<ARect>();
+        private readonly List<ARect> _work = new List<ARect>(); // the machine(s) being worked on: panels keep clear
         private readonly List<Candidate> _candidates = new List<Candidate>();
         private readonly List<PanelIndicator> _panels = new List<PanelIndicator>();
         private readonly Vector3[] _corners = new Vector3[4];
@@ -113,6 +114,13 @@ namespace Arture.Spatial
                 var r = WorldRectAngles(region, eye);
                 if (r.Valid) _occupied.Add(r);
             }
+            _work.Clear();
+            foreach (var i in _presenter.Active)
+                if (i != null && i.Anchor is BoundsAnchor ba && ba.IsAlive && ba.TryGetContextBounds(out var cb))
+                {
+                    var r = BoundsAngles(cb, eye);
+                    if (r.Valid && !_work.Exists(w => Mathf.Approximately(w.YMin, r.YMin) && Mathf.Approximately(w.PMin, r.PMin))) _work.Add(r);
+                }
 
             float now = Time.realtimeSinceStartup;
             float smoothing = dt >= 1f ? 1f : 1f - Mathf.Exp(-10f * dt);
@@ -156,7 +164,7 @@ namespace Arture.Spatial
                 {
                     for (int c = 0; c < _candidates.Count; c++)
                         if (IsValid(_candidates[c], halfW, halfH, anchored, anchorRect)) { chosen = c; break; }
-                    if (chosen < 0) chosen = 0;
+                    if (chosen < 0) chosen = LeastOverlap(halfW, halfH);
                     panel.Slot = chosen;
                     panel.SlotInvalidSince = -1f;
                 }
@@ -166,8 +174,9 @@ namespace Arture.Spatial
 
                 Vector3 dir = Quaternion.Euler(-cand.Pitch, _frameYaw + cand.Yaw, 0f) * Vector3.forward;
                 Vector3 pos = eye + dir * cand.Distance;
-                Vector3 flat = Vector3.ProjectOnPlane(pos - eye, Vector3.up);
-                Quaternion rot = flat.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(flat.normalized, Vector3.up) : Quaternion.identity;
+                // Face the eye (yaw and pitch) with world-up kept: no roll, readable when it sits below eye level.
+                Vector3 look = pos - eye;
+                Quaternion rot = look.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(look.normalized, Vector3.up) : Quaternion.identity;
                 panel.ApplyHeadsetPose(pos, rot, cand.Distance, smoothing);
                 if (panel.WorldCanvas != null && panel.WorldCanvas.worldCamera != cam) panel.WorldCanvas.worldCamera = cam;
                 UpdateLeaderHeadset(panel, eye);
@@ -200,9 +209,9 @@ namespace Arture.Spatial
             {
                 float d = SpatialStyle.SurfaceDistance;
                 // Right side first: the procedure panel lives on the left (-24 deg).
-                Add(36f + halfW * 0.5f, -6f, d);
-                Add(36f + halfW * 0.5f + halfW * 2f + gap, -6f, d);
-                Add(-40f - halfW * 0.5f, -6f, d);
+                Add(14f + halfW, -6f, d);
+                Add(14f + halfW * 3f + gap, -6f, d);
+                Add(-30f - halfW, -6f, d);
                 Add(0f, -22f, d);
             }
 
@@ -223,9 +232,34 @@ namespace Arture.Spatial
             var r = ARect.Around(c.Yaw, c.Pitch, halfW, halfH);
             if (r.YMin < -MaxYaw || r.YMax > MaxYaw || r.PMin < MinPitch - 10f || r.PMax > MaxPitch + 8f) return false;
             if (anchored && r.Overlaps(anchorRect, GapDeg)) return false;
+            foreach (var w in _work)
+                if (r.Overlaps(w, GapDeg * 0.5f)) return false;
             foreach (var o in _occupied)
                 if (r.Overlaps(o, GapDeg)) return false;
             return true;
+        }
+
+        /// <summary>Nothing fits: take the candidate that covers the least of other panels and the work.</summary>
+        private int LeastOverlap(float halfW, float halfH)
+        {
+            int best = 0;
+            float bestScore = float.MaxValue;
+            for (int c = 0; c < _candidates.Count; c++)
+            {
+                var r = ARect.Around(_candidates[c].Yaw, _candidates[c].Pitch, halfW, halfH);
+                float score = Mathf.Abs(_candidates[c].Yaw) * 0.05f; // mild preference for central slots
+                foreach (var o in _occupied) score += OverlapArea(r, o) * 3f; // panels on panels is worst
+                foreach (var w in _work) score += OverlapArea(r, w);
+                if (score < bestScore) { bestScore = score; best = c; }
+            }
+            return best;
+        }
+
+        private static float OverlapArea(ARect a, ARect b)
+        {
+            float w = Mathf.Min(a.YMax, b.YMax) - Mathf.Max(a.YMin, b.YMin);
+            float h = Mathf.Min(a.PMax, b.PMax) - Mathf.Max(a.PMin, b.PMin);
+            return w > 0f && h > 0f ? w * h : 0f;
         }
 
         /// <summary>Angular rects (relative to the reading frame) of the anchor and its wider context (whole machine).</summary>
@@ -316,10 +350,11 @@ namespace Arture.Spatial
                 if (canvas == null || canvas.renderMode == RenderMode.WorldSpace) continue;
                 region.GetWorldCorners(_corners);
                 float top = float.MinValue;
+                Camera regionCam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
                 foreach (var c in _corners)
                 {
-                    Vector2 screen = RectTransformUtility.WorldToScreenPoint(null, c);
-                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(safe, screen, null, out var local)) top = Mathf.Max(top, local.y);
+                    Vector2 screen = RectTransformUtility.WorldToScreenPoint(regionCam, c);
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(safe, screen, _presenter.OverlayEventCamera, out var local)) top = Mathf.Max(top, local.y);
                 }
                 // Reserved regions in the lower half (procedure dock / sheet) push the bottom band up.
                 if (top > float.MinValue && top < area.center.y + area.height * 0.25f) bottomY = Mathf.Max(bottomY, top + margin);
@@ -328,6 +363,7 @@ namespace Arture.Spatial
             float smoothing = dt >= 1f ? 1f : 1f - Mathf.Exp(-12f * dt);
             float cursorTop = topY;
             float cursorBottom = bottomY;
+            Rect work = ProjectWork(cam, safe);
 
             foreach (var panel in _panels)
             {
@@ -349,15 +385,23 @@ namespace Arture.Spatial
                 Vector2 pos;
                 if (!surface)
                 {
-                    pos = new Vector2(0f, cursorTop);
-                    // Never cover the thing the card is about: drop to the bottom band instead.
-                    bool covers = hasTarget && targetLocal.y <= pos.y && targetLocal.y >= pos.y - h && Mathf.Abs(targetLocal.x) <= root.rect.width * 0.5f;
-                    if (covers)
+                    // Top band or bottom band: whichever hides less of the machine and never the target itself.
+                    float w = root.rect.width;
+                    var top = new Rect(-w * 0.5f, cursorTop - h, w, h);
+                    var bottom = new Rect(-w * 0.5f, cursorBottom, w, h);
+                    float topScore = ScreenOverlap(top, work) + (hasTarget && top.Contains(targetLocal) ? 1e9f : 0f);
+                    float bottomScore = ScreenOverlap(bottom, work) * 1.05f + (hasTarget && bottom.Contains(targetLocal) ? 1e9f : 0f)
+                                        + (bottom.yMax > cursorTop ? 1e8f : 0f); // bands must not collide
+                    if (bottomScore < topScore)
                     {
                         pos = new Vector2(0f, cursorBottom + h);
                         cursorBottom += h + margin;
                     }
-                    else cursorTop -= h + margin;
+                    else
+                    {
+                        pos = new Vector2(0f, cursorTop);
+                        cursorTop -= h + margin;
+                    }
                 }
                 else
                 {
@@ -372,14 +416,45 @@ namespace Arture.Spatial
             }
         }
 
+        /// <summary>Screen rect (safe-area local) covering every machine an indicator refers to; empty when none.</summary>
+        private Rect ProjectWork(Camera cam, RectTransform safe)
+        {
+            bool any = false;
+            float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
+            foreach (var i in _presenter.Active)
+            {
+                if (i == null || !(i.Anchor is BoundsAnchor ba) || !ba.IsAlive || !ba.TryGetContextBounds(out var b)) continue;
+                Vector3 c = b.center, e = b.extents;
+                for (int k = 0; k < 8; k++)
+                {
+                    Vector3 p = c + new Vector3((k & 1) == 0 ? -e.x : e.x, (k & 2) == 0 ? -e.y : e.y, (k & 4) == 0 ? -e.z : e.z);
+                    Vector3 sp = cam.WorldToScreenPoint(p);
+                    if (sp.z <= 0f) continue;
+                    if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(safe, sp, _presenter.OverlayEventCamera, out var l)) continue;
+                    xMin = Mathf.Min(xMin, l.x); xMax = Mathf.Max(xMax, l.x);
+                    yMin = Mathf.Min(yMin, l.y); yMax = Mathf.Max(yMax, l.y);
+                    any = true;
+                }
+            }
+            return any ? Rect.MinMaxRect(xMin, yMin, xMax, yMax) : Rect.zero;
+        }
+
+        private static float ScreenOverlap(Rect a, Rect b)
+        {
+            if (b.width <= 0f || b.height <= 0f) return 0f;
+            float w = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin);
+            float h = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
+            return w > 0f && h > 0f ? w * h : 0f;
+        }
+
         private bool TryProjectAnchor(PanelIndicator panel, Camera cam, RectTransform safe, out Vector2 local)
         {
             local = default;
             if (panel.Anchor == null || !panel.Anchor.IsAlive || !panel.Anchor.TryGetFacingPoint(cam.transform.position, out var p, out _)) return false;
             Vector3 sp = cam.WorldToScreenPoint(p);
             if (sp.z <= 0f) return false;
-            if (sp.x < 0f || sp.y < 0f || sp.x > Screen.width || sp.y > Screen.height) return false;
-            return RectTransformUtility.ScreenPointToLocalPointInRectangle(safe, sp, null, out local);
+            if (sp.x < 0f || sp.y < 0f || sp.x > cam.pixelWidth || sp.y > cam.pixelHeight) return false;
+            return RectTransformUtility.ScreenPointToLocalPointInRectangle(safe, sp, _presenter.OverlayEventCamera, out local);
         }
 
         private void UpdateLeaderPhone(PanelIndicator panel, bool hasTarget, Vector2 target)

@@ -198,6 +198,24 @@ namespace Arture.Spatial
             ConvexPrism(new[] { a - e - n, a - e + n, b + e + n, b + e - n }, z0, z1);
         }
 
+        /// <summary>Pill outline (convex) centred on the origin.</summary>
+        public static Vector2[] Stadium(float width, float height, int arcSegments = 10)
+        {
+            float r = height * 0.5f, cx = width * 0.5f - r;
+            var p = new List<Vector2>();
+            for (int i = 0; i <= arcSegments; i++)
+            {
+                float a = -Mathf.PI * 0.5f + Mathf.PI * i / arcSegments;
+                p.Add(new Vector2(cx + Mathf.Cos(a) * r, Mathf.Sin(a) * r));
+            }
+            for (int i = 0; i <= arcSegments; i++)
+            {
+                float a = Mathf.PI * 0.5f + Mathf.PI * i / arcSegments;
+                p.Add(new Vector2(-cx + Mathf.Cos(a) * r, Mathf.Sin(a) * r));
+            }
+            return p.ToArray();
+        }
+
         public static Vector2[] RegularPolygon(int sides, float radius, float rotationDeg = 0f)
         {
             var p = new Vector2[sides];
@@ -297,7 +315,7 @@ namespace Arture.Spatial
         public static Mesh Sign(SignVariant v) => Cached("sign" + v, () =>
         {
             var b = new MeshBuilder();
-            Color32 plate = SpatialStyle.ToneColor(SpatialParse.ToneOf(v));
+            Color32 plate = SafetyColor(v);
             Color32 dark = new Color32(24, 26, 30, 255);
             Color32 light = new Color32(0xF2, 0xF4, 0xF8, 255);
             const float z0 = -0.02f, z1 = 0.02f;   // plate
@@ -363,6 +381,19 @@ namespace Arture.Spatial
             }
             return b.ToMesh("Sign_" + v);
         });
+
+        /// <summary>ISO 7010-style safety colours: signal red, safety yellow, signal blue, safety green.</summary>
+        public static Color32 SafetyColor(SignVariant v)
+        {
+            switch (v)
+            {
+                case SignVariant.Stop: case SignVariant.Alert: case SignVariant.NoTouch: return new Color32(0xD3, 0x2F, 0x2F, 0xFF);
+                case SignVariant.Warning: case SignVariant.Hot: case SignVariant.Electrical: return new Color32(0xF6, 0xB9, 0x00, 0xFF);
+                case SignVariant.Ok: return new Color32(0x1F, 0x9D, 0x55, 0xFF);
+                case SignVariant.Notice: return new Color32(0xF6, 0xB9, 0x00, 0xFF);
+                default: return new Color32(0x1E, 0x6F, 0xD9, 0xFF);
+            }
+        }
 
         private static Vector2[] Offset(Vector2[] p, Vector2 by)
         {

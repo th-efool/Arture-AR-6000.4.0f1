@@ -96,6 +96,14 @@ namespace Arture.Spatial
             Show(0);
         }
 
+        /// <summary>Shows an already-loaded texture (local images, snapshots, tests). The caller keeps ownership.</summary>
+        public void ShowTexture(Texture texture, string credit = null)
+        {
+            if (texture == null) return;
+            if (!string.IsNullOrEmpty(credit)) _credit.text = credit;
+            Display(texture);
+        }
+
         public void Show(int index)
         {
             if (_spec.Items.Count == 0) { _status.text = "Nothing to show"; UpdateNav(); return; }

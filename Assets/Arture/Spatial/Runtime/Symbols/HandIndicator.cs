@@ -12,6 +12,7 @@ namespace Arture.Spatial
         private sealed class Finger
         {
             public Transform[] Joints;
+            public Quaternion BaseRotation = Quaternion.identity;
             public float CurlScale = 1f;
         }
 
@@ -28,16 +29,27 @@ namespace Arture.Spatial
         protected override void BuildVisual()
         {
             BaseSize = 0.19f;
+            Ghost = true;
             var rig = new GameObject("GhostHand");
             rig.transform.SetParent(Visual, false);
             _rig = rig.transform;
-            Color ghost = SpatialStyle.Ghost;
+            Color ghost = new Color(0.86f, 0.92f, 1f, 0.62f);
 
-            var palm = new GameObject("Palm");
-            palm.transform.SetParent(_rig, false);
-            AddMesh(palm.transform, SymbolMeshes.Palm(), ghost);
-
+            // Palm = rounded metacarpal capsules fanning to each knuckle + a heel capsule: reads as a hand, not a box.
             float[] xs = { 0.03f, 0.01f, -0.01f, -0.03f };
+            for (int f = 0; f < 4; f++)
+            {
+                var meta = new GameObject("Metacarpal" + f).transform;
+                meta.SetParent(_rig, false);
+                meta.localPosition = new Vector3(xs[f] * 0.55f, 0.012f, 0f);
+                meta.localRotation = Quaternion.FromToRotation(Vector3.up, new Vector3(xs[f] * 0.45f, 0.078f, 0f));
+                AddMesh(meta, SymbolMeshes.Capsule(0.08f, 0.0148f), ghost);
+            }
+            var heel = new GameObject("Heel").transform;
+            heel.SetParent(_rig, false);
+            heel.localPosition = new Vector3(-0.022f, 0.012f, 0.002f);
+            heel.localRotation = Quaternion.Euler(0f, 0f, -90f);
+            AddMesh(heel, SymbolMeshes.Capsule(0.044f, 0.016f), ghost);
             float[][] lengths =
             {
                 new[] { 0.042f, 0.026f, 0.02f },
@@ -45,17 +57,19 @@ namespace Arture.Spatial
                 new[] { 0.043f, 0.027f, 0.02f },
                 new[] { 0.034f, 0.021f, 0.018f }
             };
+            float[] splay = { -7f, -2f, 3f, 9f };
+            float[] knuckleY = { 0.088f, 0.092f, 0.089f, 0.082f };
             _fingers = new Finger[4];
             for (int f = 0; f < 4; f++)
-                _fingers[f] = BuildFinger(_rig, new Vector3(xs[f], 0.09f, 0f), Quaternion.identity, lengths[f], 0.0085f, ghost);
+                _fingers[f] = BuildFinger(_rig, new Vector3(xs[f], knuckleY[f], 0f), Quaternion.Euler(0f, 0f, splay[f]), lengths[f], f == 3 ? 0.0088f : 0.0098f, ghost);
 
-            _thumb = BuildFinger(_rig, new Vector3(0.042f, 0.025f, -0.008f), Quaternion.Euler(0f, 0f, -48f), new[] { 0.034f, 0.026f }, 0.0095f, ghost);
+            _thumb = BuildFinger(_rig, new Vector3(0.04f, 0.022f, -0.006f), Quaternion.Euler(-18f, 0f, -52f), new[] { 0.04f, 0.03f, 0.024f }, 0.0105f, ghost);
             _thumb.CurlScale = 0.6f;
         }
 
         private Finger BuildFinger(Transform parent, Vector3 root, Quaternion rotation, float[] lengths, float radius, Color color)
         {
-            var finger = new Finger { Joints = new Transform[lengths.Length] };
+            var finger = new Finger { Joints = new Transform[lengths.Length], BaseRotation = rotation };
             Transform p = parent;
             Vector3 offset = root;
             for (int i = 0; i < lengths.Length; i++)
@@ -79,14 +93,18 @@ namespace Arture.Spatial
         {
             for (int f = 0; f < _fingers.Length; f++)
             {
-                float c = f == 0 ? index : others;
+                // A relaxed hand is never ruler-straight: 10% rest curl, a little more toward the pinky.
+                float c = 0.1f + f * 0.025f + (f == 0 ? index : others) * 0.88f;
                 for (int j = 0; j < _fingers[f].Joints.Length; j++)
-                    _fingers[f].Joints[j].localRotation = Quaternion.Euler(-c * (j == 0 ? 70f : 85f), 0f, 0f);
+                {
+                    var baseRot = j == 0 ? _fingers[f].BaseRotation : Quaternion.identity;
+                    _fingers[f].Joints[j].localRotation = baseRot * Quaternion.Euler(-c * (j == 0 ? 70f : 85f), 0f, 0f);
+                }
             }
             for (int j = 0; j < _thumb.Joints.Length; j++)
             {
-                var baseRot = j == 0 ? Quaternion.Euler(0f, 0f, -48f) : Quaternion.identity;
-                _thumb.Joints[j].localRotation = baseRot * Quaternion.Euler(-thumb * 55f, 0f, 0f);
+                var baseRot = j == 0 ? _thumb.BaseRotation : Quaternion.identity;
+                _thumb.Joints[j].localRotation = baseRot * Quaternion.Euler(-(0.15f + thumb * 0.85f) * 50f, 0f, 0f);
             }
         }
 

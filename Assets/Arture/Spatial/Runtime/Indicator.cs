@@ -123,6 +123,9 @@ namespace Arture.Spatial
         /// <summary>Size in canvas units (dmm on the headset, reference units on the phone).</summary>
         public Vector2 SizeUnits => Root != null ? Root.rect.size : Vector2.zero;
 
+        /// <summary>Width available to content rows (card width minus rim and padding).</summary>
+        protected float ContentWidth => M == null ? WidthUnits : WidthUnits - 2f * (Medium == SpatialMedium.Headset ? SpatialStyle.DmmRim : 2f) - M.Padding * 2f - M.Gap * 0.4f;
+
         protected void BuildShell(float headsetWidth, string chipText, IconKind chipIcon, Color tint)
         {
             M = SpatialStyle.Metrics(Medium);
@@ -198,8 +201,17 @@ namespace Arture.Spatial
             edge.offsetMax = new Vector2(headset ? 4f : 7f, -inset);
 
             HeaderRow = ArtureUiKit.Row(Content, "Header", M.Gap * 0.6f);
-            ChipLabel = ArtureUiKit.Chip(HeaderRow.transform, M, chipIcon, chipText, tint, out _);
+            ChipLabel = ArtureUiKit.Chip(HeaderRow.transform, M, chipIcon, chipText, tint, out var chipBg);
             ChipIcon = ChipLabel.transform.parent.GetComponentInChildren<ArtureIcon>();
+            // Compact pill: fixed height, fully rounded ends, never stretched by the row.
+            float chipH = headset ? 34f : 66f;
+            chipBg.pixelsPerUnitMultiplier = 48f / (chipH * 0.5f);
+            var chipLe = chipBg.gameObject.AddComponent<LayoutElement>();
+            chipLe.minHeight = chipLe.preferredHeight = chipH;
+            chipLe.flexibleHeight = 0f;
+            ChipLabel.fontSize = headset ? 14f : M.Caption * 1.05f;
+            ChipLabel.fontStyle = FontStyles.Bold;
+            ChipLabel.characterSpacing = 4f;
             var spacer = ArtureUiKit.Rect(HeaderRow.transform, "Flex");
             ArtureUiKit.Flex(spacer);
 
@@ -297,10 +309,13 @@ namespace Arture.Spatial
             lrt.anchorMin = new Vector2(0f, 1f);
             lrt.anchorMax = new Vector2(1f, 1f);
             lrt.pivot = new Vector2(0.5f, 1f);
+            lrt.offsetMin = new Vector2(0f, lrt.offsetMin.y); // exactly the viewport width (a default sizeDelta clipped both sides)
+            lrt.offsetMax = new Vector2(0f, lrt.offsetMax.y);
+            lrt.anchoredPosition = Vector2.zero;
             ArtureUiKit.FitHeight(label);
             sr.content = lrt;
             sr.viewport = scroll;
-            label.gameObject.AddComponent<BodyHeightLimiter>().Init(label, viewport, maxLines, size);
+            label.gameObject.AddComponent<BodyHeightLimiter>().Init(label, viewport, maxLines, size, ContentWidth);
             return label;
         }
 
@@ -362,15 +377,17 @@ namespace Arture.Spatial
         private LayoutElement _viewport;
         private int _maxLines;
         private float _size;
+        private float _fallbackWidth;
         private string _lastText;
         private float _lastWidth;
 
-        public void Init(TextMeshProUGUI label, LayoutElement viewport, int maxLines, float size)
+        public void Init(TextMeshProUGUI label, LayoutElement viewport, int maxLines, float size, float expectedWidth)
         {
             _label = label;
             _viewport = viewport;
             _maxLines = Mathf.Max(1, maxLines);
             _size = size;
+            _fallbackWidth = expectedWidth;
             Refresh();
         }
 
@@ -385,10 +402,16 @@ namespace Arture.Spatial
         {
             if (_label == null || _viewport == null) return;
             var vrt = (RectTransform)_viewport.transform;
-            float width = vrt.rect.width > 1f ? vrt.rect.width : 400f;
+            float width = vrt.rect.width > 1f ? vrt.rect.width : Mathf.Max(100f, _fallbackWidth);
             _lastText = _label.text;
             _lastWidth = vrt.rect.width;
-            float preferred = _label.GetPreferredValues(_label.text, width, 0f).y;
+            float preferred;
+            if (_label.rectTransform.rect.width > 1f)
+            {
+                _label.ForceMeshUpdate();
+                preferred = _label.preferredHeight; // laid out at its real width: exact
+            }
+            else preferred = _label.GetPreferredValues(_label.text, width, 0f).y;
             float lineHeight = _size * 1.4f;
             float max = lineHeight * _maxLines;
             _viewport.minHeight = _viewport.preferredHeight = Mathf.Min(Mathf.Max(preferred, lineHeight), max);

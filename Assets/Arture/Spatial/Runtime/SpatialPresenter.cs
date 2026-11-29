@@ -46,10 +46,38 @@ namespace Arture.Spatial
 
         public static double Now => Time.realtimeSinceStartupAsDouble;
 
+        /// <summary>Forces the medium for presenters created afterwards (snapshot harness, tests). Null = resolve normally.</summary>
+        public static SpatialMedium? MediumOverride;
+
+        private Camera _forcedCamera;
+
+        /// <summary>Camera used to project the screen overlay (null for a normal screen-space overlay).</summary>
+        internal Camera OverlayEventCamera => _overlay != null && _overlay.renderMode != RenderMode.ScreenSpaceOverlay ? _overlay.worldCamera : null;
+
+        /// <summary>
+        /// Renders everything through <paramref name="cam"/> (snapshots / render textures): the phone overlay becomes a
+        /// camera-space canvas so it shows up in the camera's target texture.
+        /// </summary>
+        public void UseCaptureCamera(Camera cam)
+        {
+            if (WorldRoot == null) Initialize();
+            _forcedCamera = cam;
+            if (_overlay != null)
+            {
+                _overlay.renderMode = RenderMode.ScreenSpaceCamera;
+                _overlay.worldCamera = cam;
+                // Not too close: TMP's SDF scale collapses on a canvas squeezed into the near plane and text vanishes.
+                _overlay.planeDistance = Mathf.Max(cam.nearClipPlane + 0.05f, 0.6f);
+            }
+            UpdateScaler();
+            ApplySafeArea();
+        }
+
         public Camera ViewCamera
         {
             get
             {
+                if (_forcedCamera != null) return _forcedCamera;
                 if (Camera.main != null && Camera.main.gameObject.scene == gameObject.scene) return Camera.main;
                 foreach (var root in gameObject.scene.IsValid() ? gameObject.scene.GetRootGameObjects() : Array.Empty<GameObject>())
                 {
@@ -114,7 +142,7 @@ namespace Arture.Spatial
         {
             if (WorldRoot != null) return;
             _instance = this;
-            Medium = SpatialMediumResolver.Resolve();
+            Medium = MediumOverride ?? SpatialMediumResolver.Resolve();
 
             var world = new GameObject("World");
             world.transform.SetParent(transform, false);
@@ -341,14 +369,23 @@ namespace Arture.Spatial
         private void UpdateScaler()
         {
             if (_scaler == null) return;
-            bool landscape = Screen.width > Screen.height;
+            bool landscape = _forcedCamera != null ? _forcedCamera.pixelWidth > _forcedCamera.pixelHeight : Screen.width > Screen.height;
             _scaler.referenceResolution = landscape ? new Vector2(1920f, 1080f) : new Vector2(1080f, 1920f);
             _scaler.matchWidthOrHeight = landscape ? 1f : 0f;
         }
 
         private void ApplySafeArea()
         {
-            if (OverlaySafeArea == null || Screen.width <= 0 || Screen.height <= 0) return;
+            if (OverlaySafeArea == null) return;
+            if (_forcedCamera != null)
+            {
+                OverlaySafeArea.anchorMin = Vector2.zero;
+                OverlaySafeArea.anchorMax = Vector2.one;
+                OverlaySafeArea.offsetMin = new Vector2(0f, 0f);
+                OverlaySafeArea.offsetMax = new Vector2(0f, -90f); // emulate a status-bar inset
+                return;
+            }
+            if (Screen.width <= 0 || Screen.height <= 0) return;
             Rect s = Screen.safeArea;
             OverlaySafeArea.anchorMin = new Vector2(s.xMin / Screen.width, s.yMin / Screen.height);
             OverlaySafeArea.anchorMax = new Vector2(s.xMax / Screen.width, s.yMax / Screen.height);
