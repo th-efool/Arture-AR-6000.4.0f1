@@ -106,6 +106,27 @@ namespace Arture.Machines.Tests
             var again = MachineCatalog.Parse(c.ToJson());
             Assert.AreEqual(c.Count, again.Count);
             Assert.AreEqual("Machines/WaterPump", again.Get("PUMP-7").prefab);
+            StringAssert.DoesNotContain("\"Label\"", c.ToJson());     // computed properties stay out of the file
+            StringAssert.DoesNotContain("\"HasPrefab\"", c.ToJson());
+        }
+
+        [Test]
+        public void ShippedCatalogResolvesEveryMachineByMarkerAndName()
+        {
+            string path = System.IO.Path.Combine(UnityEngine.Application.dataPath, "Resources/MachineCatalog.json");
+            var c = MachineCatalog.Parse(System.IO.File.ReadAllText(path));
+            Assert.GreaterOrEqual(c.Count, 4);
+            foreach (var e in c.Entries)
+            {
+                Assert.IsTrue(c.TryResolve(MachineCatalog.MarkerPayload(e.machineId), out var byMarker), e.machineId);
+                Assert.AreSame(e, byMarker);
+                Assert.AreSame(e, c.FindByName(e.displayName), "spoken name: " + e.displayName);
+                foreach (var alias in e.aliases) Assert.AreSame(e, c.Get(alias), "alias: " + alias);
+            }
+            Assert.AreEqual("ATR-CNC-LATHE-002", c.FindByName("switch to the lathe").machineId);
+            Assert.AreEqual("ATR-AIRCOMP-003", c.FindByName("I'm at the compressor").machineId);
+            Assert.AreEqual("ATR-CONV-004", c.FindByName("load the conveyor").machineId);
+            Assert.AreEqual("ATR-DEMO-PUMP-001", c.FindByName("the water pump").machineId);
         }
     }
 }

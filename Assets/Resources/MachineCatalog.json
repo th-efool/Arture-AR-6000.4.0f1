@@ -8,9 +8,56 @@
       "machineType": "CentrifugalWaterPump",
       "prefab": "Machines/WaterPump",
       "authoredScale": 3.0,
-      "markerWidthMeters": 0.20,
-      "aliases": [ "water pump", "centrifugal pump" ],
+      "markerWidthMeters": 0.2,
+      "aliases": [
+        "water pump",
+        "centrifugal pump"
+      ],
       "location": ""
+    },
+    {
+      "machineId": "ATR-CNC-LATHE-002",
+      "displayName": "CNC lathe",
+      "machineType": "CNC",
+      "prefab": "Machines/CncLathe",
+      "authoredScale": 1.0,
+      "markerWidthMeters": 0.2,
+      "aliases": [
+        "CNC",
+        "lathe",
+        "turning centre",
+        "turning center",
+        "CNC two"
+      ],
+      "location": "Machine shop, cell 2"
+    },
+    {
+      "machineId": "ATR-AIRCOMP-003",
+      "displayName": "Air compressor",
+      "machineType": "ReciprocatingAirCompressor",
+      "prefab": "Machines/AirCompressor",
+      "authoredScale": 1.0,
+      "markerWidthMeters": 0.2,
+      "aliases": [
+        "compressor",
+        "air compressor",
+        "receiver tank"
+      ],
+      "location": "Utility room"
+    },
+    {
+      "machineId": "ATR-CONV-004",
+      "displayName": "Belt conveyor",
+      "machineType": "BeltConveyor",
+      "prefab": "Machines/BeltConveyor",
+      "authoredScale": 1.0,
+      "markerWidthMeters": 0.2,
+      "aliases": [
+        "conveyor",
+        "belt conveyor",
+        "line conveyor"
+      ],
+      "location": "Packing line 1"
     }
   ]
 }

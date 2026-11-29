@@ -47,7 +47,7 @@ namespace Arture.Calibration
             go.AddComponent<AlignmentStatusHud>();
         }
 
-        private void Awake() => Build();
+        private void Awake() { if (_canvas == null) Build(); }
 
         private void OnEnable() => PovCaptureService.CaptureVisibilityChanged += OnCaptureVisibility;
 
@@ -148,11 +148,48 @@ namespace Arture.Calibration
 
         // ------------------------------------------------------------------ frame
 
-        private enum Mode { Hidden, Searching, Tracking, Confirm, Aligned, Placed }
+        public enum Mode { Hidden, Searching, Tracking, Confirm, Aligned, Placed }
         private Mode _mode = Mode.Hidden;
+
+        /// <summary>Snapshots: render through a camera at 1 unit = 1 px and show a given state without live tracking.</summary>
+        public void RenderPreview(Camera cam, Mode mode, string machine, float progress = 0.6f)
+        {
+            if (_canvas == null) Build(); // edit mode: Awake has not run
+            _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            _canvas.worldCamera = cam;
+            _canvas.planeDistance = Mathf.Max(cam.nearClipPlane + 0.05f, 0.5f);
+            _scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            _scaler.scaleFactor = 1f;
+            _canvas.enabled = true;
+            _mode = mode;
+            switch (mode)
+            {
+                case Mode.Searching:
+                    Set(IconKind.Camera, ArtureUiTheme.Accent, "Point at the marker", $"on {machine}. Keep it flat, lit and fully in view.", -1f);
+                    SetButton(true, IconKind.Pin, "Place here");
+                    break;
+                case Mode.Tracking:
+                    Set(IconKind.Spinner, ArtureUiTheme.Info, $"Found {machine}", "Hold steady to lock…", progress);
+                    SetButton(false, IconKind.None, null);
+                    break;
+                case Mode.Confirm:
+                    Set(IconKind.Check, ArtureUiTheme.Success, $"Locked on {machine}", "You can move freely now.", -1f);
+                    SetButton(false, IconKind.None, null);
+                    break;
+                default:
+                    Set(IconKind.Check, ArtureUiTheme.Success, "Aligned", machine, -1f);
+                    SetButton(true, IconKind.Gauge, "Re-align");
+                    break;
+            }
+            _group.alpha = 1f;
+            _previewOnly = true;
+        }
+
+        private bool _previewOnly;
 
         private void Update()
         {
+            if (_previewOnly) return;
             Bind(MarkerAlignment.Instance);
             UpdateScaler();
             var a = _alignment;

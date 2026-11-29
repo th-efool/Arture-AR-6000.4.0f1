@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Arture.Procedures;
@@ -152,8 +153,84 @@ namespace Arture.Spatial.Editor
                 SpatialTools.ShowSymbol(new JObject { ["symbol"] = "hand", ["variant"] = "grab", ["component"] = "CouplingGuard" });
             });
 
+            foreach (var mode in new[] { Arture.Calibration.AlignmentStatusHud.Mode.Searching, Arture.Calibration.AlignmentStatusHud.Mode.Tracking, Arture.Calibration.AlignmentStatusHud.Mode.Aligned })
+            {
+                GameObject hud = null;
+                Shot(rig, dir, "hud_" + mode.ToString().ToLowerInvariant(), SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, () =>
+                {
+                    hud = new GameObject("AlignmentHudPreview");
+                    hud.AddComponent<Arture.Calibration.AlignmentStatusHud>().RenderPreview(rig.Camera, mode, "Demo water pump");
+                    Canvas.ForceUpdateCanvases();
+                });
+                if (hud != null) UnityEngine.Object.DestroyImmediate(hud);
+            }
+
+            MachineShots(rig, dir);
+
             SpatialPresenter.MediumOverride = null;
             Debug.Log("[SpatialSnapshots] Wrote shots to " + dir);
+        }
+
+        /// <summary>Every other catalog machine: overview, one highlighted part with its card, the marker plate.</summary>
+        private static void MachineShots(Rig rig, string dir)
+        {
+            var catalog = Arture.Machines.Editor.MachineCatalogEditor.LoadCatalog();
+            var pump = rig.Pump;
+            var pumpMachine = rig.Machine;
+            var pumpBounds = rig.PumpBounds;
+            pump.SetActive(false);
+            var stand = GameObject.Find("Stand");
+            if (stand != null) stand.SetActive(false);
+
+            var showcase = new Dictionary<string, (string part, string answer)>
+            {
+                ["CNC"] = ("ToolTurret", "The turret indexes the next tool into position. Check the tool clamps and clear chips from the turret face before each shift."),
+                ["ReciprocatingAirCompressor"] = ("DrainValve", "Open the drain valve daily with the tank under low pressure to blow out condensed water; water in the tank causes rust from the inside."),
+                ["BeltConveyor"] = ("BeltTensioner", "Turn both take-up screws by the same amount to tension the belt; adjust one side only to correct tracking."),
+            };
+
+            foreach (var e in catalog.Entries)
+            {
+                if (!e.HasPrefab || e.prefab.EndsWith("WaterPump")) continue;
+                var prefab = Resources.Load<GameObject>(e.prefab);
+                if (prefab == null) { Debug.LogError("[SpatialSnapshots] missing " + e.prefab); continue; }
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                go.transform.position = new Vector3(0f, 0f, 3.2f);
+                go.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+                rig.Pump = go;
+                rig.Machine = go.GetComponent<MachineInteraction>();
+                rig.Machine.ShowCards = true;
+                rig.PumpBounds = rig.Machine.GetMachineBounds() ?? new Bounds(go.transform.position, Vector3.one);
+                string slug = e.machineId.ToLowerInvariant();
+
+                Shot(rig, dir, $"machine_{slug}_overview", SpatialMedium.Headset, 1920, 1080, 72f, OverviewView, () => { });
+                if (showcase.TryGetValue(e.machineType, out var demo))
+                    Shot(rig, dir, $"machine_{slug}_answer", SpatialMedium.Headset, 1920, 1080, 72f, OverviewView, () =>
+                        rig.Machine.Machine_ShowAnswer(new JObject { ["component"] = demo.part, ["answer"] = demo.answer }));
+                Shot(rig, dir, $"machine_{slug}_plate", SpatialMedium.PhoneAR, 1080, 2340, 62f, r =>
+                {
+                    var plate = r.Pump.transform.Find("MarkerPlate/Plate");
+                    Vector3 p = plate != null ? plate.position : r.PumpBounds.center;
+                    r.Camera.transform.position = p + new Vector3(0.25f, 0.35f, -0.9f);
+                    r.Camera.transform.LookAt(p);
+                }, () => { });
+                rig.Machine.ClearAnswer();
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+
+            rig.Pump = pump;
+            rig.Machine = pumpMachine;
+            rig.PumpBounds = pumpBounds;
+            pump.SetActive(true);
+            if (stand != null) stand.SetActive(true);
+        }
+
+        private static void OverviewView(Rig r)
+        {
+            Bounds b = r.PumpBounds;
+            float size = Mathf.Max(b.size.x, b.size.y * 1.6f);
+            r.Camera.transform.position = new Vector3(b.center.x - size * 0.35f, Mathf.Max(1.55f, b.max.y + 0.2f), b.center.z - size * 1.05f - 0.6f);
+            r.Camera.transform.LookAt(b.center + new Vector3(0f, -0.05f, 0f));
         }
 
         // ------------------------------------------------------------------ rig

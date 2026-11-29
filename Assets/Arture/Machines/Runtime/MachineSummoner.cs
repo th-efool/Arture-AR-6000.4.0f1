@@ -50,7 +50,7 @@ namespace Arture.Machines
             }
         }
 
-        /// <summary>Tests / tools: replace the catalog in memory.</summary>
+        /// <summary>Tests / tools: replace the catalog in memory (null = reload from Resources next time).</summary>
         public static void OverrideCatalog(MachineCatalog catalog) => _catalog = catalog;
 
         public static MachineSummoner GetOrCreate()

@@ -42,6 +42,7 @@ namespace Arture.Spatial
         private const float KeepInvalidSlotSeconds = 0.4f;
         private const float MaxYaw = 58f, MinPitch = -40f, MaxPitch = 26f; // inside a Quest's ~110° horizontal field of view
         private const float ReadingPitch = -8f;
+        private const float ComfortYaw = 35f; // panel centre beyond this = turning the head to read: avoid for anchored cards
 
         private readonly SpatialPresenter _presenter;
         private readonly List<ARect> _occupied = new List<ARect>();
@@ -213,9 +214,11 @@ namespace Arture.Spatial
             {
                 float d = Mathf.Clamp(anchorDistance, SpatialStyle.MinReadingDistance, SpatialStyle.MaxReadingDistance);
                 float pitch = Mathf.Clamp(anchorRect.CenterPitch, -20f, 5f);
-                // Beside the whole machine first (the panel never hides any of it), then beside the part.
-                Add(contextRect.YMax + gap + halfW, Mathf.Clamp(contextRect.CenterPitch, -20f, 5f), d);
-                Add(contextRect.YMin - gap - halfW, Mathf.Clamp(contextRect.CenterPitch, -20f, 5f), d);
+                // Beside the whole machine first (the panel never hides any of it), then beside the part. On large machines
+                // (lathes, conveyors) "beside the machine" can be at the edge of vision: only use it within a comfortable glance.
+                float right = contextRect.YMax + gap + halfW, left = contextRect.YMin - gap - halfW;
+                if (Mathf.Abs(right) <= ComfortYaw) Add(right, Mathf.Clamp(contextRect.CenterPitch, -20f, 5f), d);
+                if (Mathf.Abs(left) <= ComfortYaw) Add(left, Mathf.Clamp(contextRect.CenterPitch, -20f, 5f), d);
                 Add(anchorRect.YMax + gap + halfW, pitch, d);
                 Add(anchorRect.YMin - gap - halfW, pitch, d);
                 Add(anchorRect.CenterYaw, Mathf.Min(anchorRect.PMax + gap + halfH, MaxPitch), d);

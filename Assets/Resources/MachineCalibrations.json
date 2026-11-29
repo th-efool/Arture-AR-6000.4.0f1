@@ -3,10 +3,47 @@
   "machines": [
     {
       "machineId": "ATR-DEMO-PUMP-001",
-      "posX": 0.0, "posY": 0.0, "posZ": 0.0,
-      "rotX": 0.0, "rotY": 0.0, "rotZ": 0.0,
+      "posX": 0.0,
+      "posY": 0.0,
+      "posZ": 0.0,
+      "rotX": 0.0,
+      "rotY": 0.0,
+      "rotZ": 0.0,
       "scale": 1.0,
-      "markerWidthMeters": 0.20
+      "markerWidthMeters": 0.2
+    },
+    {
+      "machineId": "ATR-CNC-LATHE-002",
+      "posX": 0.62,
+      "posY": -0.45,
+      "posZ": -0.45,
+      "rotX": 90.0,
+      "rotY": 0.0,
+      "rotZ": 0.0,
+      "scale": 1.0,
+      "markerWidthMeters": 0.2
+    },
+    {
+      "machineId": "ATR-AIRCOMP-003",
+      "posX": 0.15,
+      "posY": -0.275,
+      "posZ": -0.4,
+      "rotX": 90.0,
+      "rotY": 0.0,
+      "rotZ": 0.0,
+      "scale": 1.0,
+      "markerWidthMeters": 0.2
+    },
+    {
+      "machineId": "ATR-CONV-004",
+      "posX": 0.4,
+      "posY": -0.375,
+      "posZ": -0.55,
+      "rotX": 90.0,
+      "rotY": 0.0,
+      "rotZ": 0.0,
+      "scale": 1.0,
+      "markerWidthMeters": 0.2
     }
   ]
 }

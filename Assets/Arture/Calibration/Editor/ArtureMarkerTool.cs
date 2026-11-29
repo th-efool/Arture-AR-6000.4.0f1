@@ -198,8 +198,8 @@ namespace Arture.Calibration.Editor
             var root = File.Exists(DefaultsPath)
                 ? (Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(DefaultsPath)))
                 : new Newtonsoft.Json.Linq.JObject { ["schemaVersion"] = 1, ["machines"] = new Newtonsoft.Json.Linq.JArray() };
-            var list = root["machines"] as Newtonsoft.Json.Linq.JArray ?? new Newtonsoft.Json.Linq.JArray();
-            root["machines"] = list;
+            // Assigning a token that already has a parent stores a copy: only assign a new array.
+            if (!(root["machines"] is Newtonsoft.Json.Linq.JArray list)) { list = new Newtonsoft.Json.Linq.JArray(); root["machines"] = list; }
             if (list.Any(t => string.Equals((string)t["machineId"], machineId, StringComparison.OrdinalIgnoreCase)))
             {
                 AssetDatabase.ImportAsset(DefaultsPath);

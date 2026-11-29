@@ -56,7 +56,7 @@ AI tools (Spatial_*, Machine_ShowAnswer/ShowMessage)   ProcedureController (pinn
 ## 3. Placement rules
 
 **Headset** (dmm canvases: 1 unit = 1 mm at 1 m, scale = distance/1000, so angular size is constant):
-- Candidates per panel. NearTarget: right/left of the **whole machine**, then of the part, then above/below. Peripheral (media/web): right side first (procedure panel is on the left). Reading arc as fallback.
+- Candidates per panel. NearTarget: right/left of the **whole machine** (only when that slot's centre is within `ComfortYaw` = 35°, so large machines like the lathe or conveyor don't push cards to the edge of vision), then of the part, then above/below. Peripheral (media/web): right side first (procedure panel is on the left). Reading arc as fallback.
 - A slot is valid if inside ±70° yaw / -50..22° pitch and not overlapping other panels, reserved regions (procedure panel, debug pill) or the machine ("work"). Nothing valid → least-overlap slot. Slot kept until invalid for 0.4 s.
 - Distance 1.0–1.35 m (never < 0.85), faces the eye with world-up (no roll), lazy-follow frame with a 15° dead zone. Bottom bar: close · grab pill (drag = world-locked) · pin.
 

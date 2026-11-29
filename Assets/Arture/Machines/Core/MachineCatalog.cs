@@ -26,8 +26,8 @@ namespace Arture.Machines
         /// <summary>Optional: where it is ("Bay 3, pump room"). Given to the assistant as context.</summary>
         public string location = "";
 
-        public string Label => string.IsNullOrWhiteSpace(displayName) ? machineId : displayName;
-        public bool HasPrefab => !string.IsNullOrWhiteSpace(prefab);
+        [JsonIgnore] public string Label => string.IsNullOrWhiteSpace(displayName) ? machineId : displayName;
+        [JsonIgnore] public bool HasPrefab => !string.IsNullOrWhiteSpace(prefab);
 
         internal void Normalize()
         {

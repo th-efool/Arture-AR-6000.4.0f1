@@ -45,7 +45,7 @@ Traps that cost time:
 
 ## 3. Visual verification loop (cheapest way to check UI)
 
-Edit → run the snapshot harness (above) → `Read` the PNGs in the output folder. Shots: `phone_1..5`, `headset_1..5`, `closeup_*`, `calibration_panel`. To add a scene, copy a `Shot(...)` call in `SpatialSnapshotHarness.cs`. The harness waits 450 ms between layout passes on purpose (the solver keeps slots 0.4 s of real time). Canvas scale in batch mode follows the editor window, so capture paths use 1 unit = 1 px (`UseCaptureCamera`).
+Edit → run the snapshot harness (above) → `Read` the PNGs in the output folder. Shots: `phone_1..5`, `headset_1..5`, `closeup_*`, `calibration_panel`, `hud_searching|tracking|aligned` (alignment HUD), `machine_<id>_overview|answer|plate` for every non-pump catalog machine. To add a scene, copy a `Shot(...)` call in `SpatialSnapshotHarness.cs`. The harness waits 450 ms between layout passes on purpose (the solver keeps slots 0.4 s of real time). Canvas scale in batch mode follows the editor window, so capture paths use 1 unit = 1 px (`UseCaptureCamera`).
 
 ## 4. Git / release
 
@@ -74,5 +74,5 @@ Keys live only in the gitignored project-root `.env`. `ArtureEnvGenerator` → g
 3. Quest APK (`ArtureBuild.BuildQuest`) builds, but nothing ran on a headset: verify touch alignment, hand/controller input, panel layout.
 4. Embedded webview provider for in-app web panels (Quest).
 5. Voice control paths (`Spatial_*`, `Procedure_ListStored`, `Machine_Switch/Align/ListKnown`) are unit/validator-tested but not exercised end-to-end against the live model.
-6. Only one machine (the pump) is in `MachineCatalog.json`; the multi-machine switch flow (second marker summons a second prefab) is untested until a second model exists.
+6. Four machines ship (pump + procedural CNC lathe, air compressor, belt conveyor). Multi-machine summoning/switching is validated in batch (catalog validator runtime checks) but not yet on a device with several printed markers.
 7. PowerShell 5.1 `Get-Content | Set-Content` re-encodes files (adds BOM, breaks `·`): edit files with the Edit tool, not shell rewrites.

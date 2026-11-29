@@ -213,8 +213,93 @@ namespace Arture.Machines.Editor
                 Check(inLibrary, $"{tag} has a marker in ArtureMarkers.asset (run Set Up Marker Tracking)");
                 Check(calibrations.IndexOf("\"" + e.machineId + "\"", StringComparison.OrdinalIgnoreCase) >= 0, $"{tag} has a calibration default");
             }
+            if (Application.isBatchMode) RuntimeChecks(catalog, Check, sb);
+            else sb.Append("[INFO] Runtime summon checks run in batch mode only (they use a scratch scene).\n");
+
             report = sb.ToString();
             return problems;
+        }
+
+        /// <summary>
+        /// Summons every machine in a scratch scene the way the app does, switches between them, highlights every part,
+        /// and checks that the default calibration with a marker on the machine's MarkerPlate rebuilds the authored pose.
+        /// </summary>
+        private static void RuntimeChecks(MachineCatalog catalog, Action<bool, string> check, StringBuilder sb)
+        {
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            string savedLast = PlayerPrefs.GetString("arture.machines.last", "");
+            try
+            {
+                var cam = new GameObject("Camera").AddComponent<Camera>();
+                cam.tag = "MainCamera";
+                MachineSummoner.OverrideCatalog(catalog);
+                var summoner = MachineSummoner.GetOrCreate();
+                var calibrations = new Arture.Calibration.CalibrationStore(Path.Combine(Path.GetTempPath(), "arture_validate_cal.json"),
+                    File.Exists(CalibrationsPath) ? File.ReadAllText(CalibrationsPath) : "");
+                var seen = new Dictionary<string, MachineInteraction>();
+
+                foreach (var e in catalog.Entries.Where(x => x.HasPrefab))
+                {
+                    string tag = $"{e.machineId} (runtime):";
+                    var m = summoner.Summon(MachineCatalog.MarkerPayload(e.machineId), false, out string err);
+                    check(m != null, $"{tag} summoned from its QR payload {(err != null ? "(" + err + ")" : "")}");
+                    if (m == null) continue;
+                    seen[e.machineId] = m;
+                    int enabled = UnityEngine.Object.FindObjectsByType<MachineInteraction>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;
+                    check(enabled == 1 && UnityEngine.Object.FindAnyObjectByType<MachineInteraction>() == m && summoner.ActiveId == e.machineId,
+                        $"{tag} it is the only enabled machine ({enabled} enabled)");
+
+                    var comps = m.Machine_GetComponents(new Newtonsoft.Json.Linq.JObject());
+                    var list = comps["components"] as Newtonsoft.Json.Linq.JArray;
+                    int expected = MachineDefinitions.TryParseMachineType(e.machineType, out var type) ? Enum.GetValues(MachineDefinitions.GetComponentEnumType(type)).Length : -1;
+                    check(list != null && list.Count == expected && list.All(c => c.Value<bool>("canHighlight")),
+                        $"{tag} Machine_GetComponents lists {list?.Count} highlightable parts (expected {expected})");
+
+                    int highlighted = 0;
+                    var failedParts = new List<string>();
+                    foreach (var c in list ?? new Newtonsoft.Json.Linq.JArray())
+                    {
+                        string part = c.Value<string>("component");
+                        var r = m.Machine_ShowAnswer(new Newtonsoft.Json.Linq.JObject { ["component"] = part, ["answer"] = "Validation." });
+                        if (r.Value<bool?>("highlighted") == true) highlighted++; else failedParts.Add(part);
+                        m.ClearAnswer();
+                    }
+                    check(failedParts.Count == 0, $"{tag} every part highlights ({highlighted}/{list?.Count}{(failedParts.Count > 0 ? "; failed: " + string.Join(", ", failedParts) : "")})");
+
+                    // Default calibration: a marker on the plate must put the model back at its authored pose.
+                    var plate = m.transform.Find("MarkerPlate/Plate");
+                    if (plate != null)
+                    {
+                        var authoredPos = m.transform.position;
+                        var authoredRot = m.transform.rotation;
+                        Vector3 plateFront = m.transform.InverseTransformPoint(plate.position) - new Vector3(0f, 0f, plate.localScale.z * 0.5f);
+                        var local = ArtureMachineFactory.PlateMarkerPose(plateFront);
+                        var markerWorld = new Pose(m.transform.TransformPoint(local.position), m.transform.rotation * local.rotation);
+                        Arture.Calibration.MarkerAlignment.Compose(markerWorld, calibrations.Get(e.machineId), m.transform.localScale, out var pos, out var rot, out _);
+                        float dp = Vector3.Distance(pos, authoredPos), da = Quaternion.Angle(rot, authoredRot);
+                        check(dp < 0.002f && da < 0.1f, $"{tag} marker on its plate + default calibration lands on the model (Δ {dp * 1000f:0.0} mm, {da:0.00}°)");
+                    }
+                    else sb.Append("[INFO] ").Append(tag).Append(" no MarkerPlate (calibrate with the CAL panel).\n");
+                }
+
+                // Switching back reuses the parked instance, and every alias/spoken name resolves.
+                foreach (var kv in seen)
+                {
+                    var again = summoner.Summon(kv.Key, false, out _);
+                    check(again == kv.Value, $"{kv.Key} (runtime): switching back reuses the same instance");
+                    var e = catalog.Get(kv.Key);
+                    check(MachineSummoner.Resolve(e.displayName) == e && e.aliases.All(a => MachineSummoner.Resolve(a) == e),
+                        $"{kv.Key} (runtime): display name and aliases resolve");
+                }
+                check(summoner.Summon("no-such-machine", false, out string unknownErr) == null && !string.IsNullOrEmpty(unknownErr),
+                    $"unknown machine is refused with a message ('{unknownErr}')");
+            }
+            finally
+            {
+                MachineSummoner.OverrideCatalog(null);
+                if (string.IsNullOrEmpty(savedLast)) PlayerPrefs.DeleteKey("arture.machines.last"); else PlayerPrefs.SetString("arture.machines.last", savedLast);
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            }
         }
     }
 }
