@@ -177,6 +177,7 @@ namespace Arture.Procedures
             // ---------------- collapsed pill
             var pill = ArtureUiKit.Panel(_safe, ArtureUiTheme.Panel, _m.Radius * 0.9f, "Pill");
             _pill = pill.rectTransform;
+            if (spatial) Arture.Spatial.SpatialPresenter.RegisterReserved(_pill); // headset panels keep clear of the console pill
             _pill.anchorMin = _pill.anchorMax = spatial ? new Vector2(0.5f, 1f) : new Vector2(0f, 1f);
             _pill.pivot = spatial ? new Vector2(0.5f, 1f) : new Vector2(0f, 1f);
             _pillGroup = pill.gameObject.AddComponent<CanvasGroup>();

@@ -8656,9 +8656,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7df94388d384da54bbb80f5b4b351155, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MachineInteraction
-  labelPrefab: {fileID: 8940360141628855378, guid: c886f9790c5fb3a41a1618135cdaf477, type: 3}
-  viewerCamera: {fileID: 0}
-  labelHeight: 0.08
+  showCards: 1
   highlightColor: {r: 1, g: 0.85, b: 0.1, a: 1}
   outlineWidthPixels: 4.5
   bloomGlowIntensity: 1.35

@@ -63,6 +63,7 @@ namespace Arture.Procedures
             // ---------------- bottom dock (the only running UI; the upper screen stays clear for the camera)
             var dock = ArtureUiKit.Panel(_safe, ArtureUiTheme.Panel, _m.Radius, "Dock");
             _dock = dock.rectTransform;
+            Arture.Spatial.SpatialPresenter.RegisterReserved(_dock); // spatial cards stay above the dock
             _dock.anchorMin = _dock.anchorMax = new Vector2(0.5f, 0f);
             _dock.pivot = new Vector2(0.5f, 0f);
             _dockGroup = dock.gameObject.AddComponent<CanvasGroup>();
