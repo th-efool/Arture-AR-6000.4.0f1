@@ -576,6 +576,75 @@ namespace Arture.Procedures
             _wasSessionReady = ready;
         }
 
+        /// <summary>
+        /// Stored procedures for the assistant and the UI. Always answers: the list, or why it is empty. Optionally shows a card
+        /// (works during a running procedure; it is a read-only side panel).
+        /// </summary>
+        public JObject ListStoredJson(bool show)
+        {
+            var list = LibraryProcedures;
+            string outcome = _librarySync != null ? _librarySync.LastOutcome : "pending";
+            var items = new JArray(list.Select(p => new JObject
+            {
+                ["procedure_key"] = p.procedureKey,
+                ["title"] = p.Title,
+                ["steps"] = p.StepCount,
+                ["minutes"] = p.MinutesMax > 0 ? $"{p.MinutesMin}-{p.MinutesMax}" : "",
+                ["category"] = p.category ?? "",
+                ["summary"] = p.summary ?? ""
+            }));
+
+            string hint = null;
+            if (list.Count == 0)
+            {
+                hint = outcome == "not_configured" ? "No stored procedures: the plant backend (URL, ingest key or asset code) is not configured on this device."
+                     : outcome != null && outcome.StartsWith("failed", StringComparison.Ordinal) ? "No stored procedures yet: the last sync failed (" + outcome.Substring(Math.Min(outcome.Length, 8)) + ")."
+                     : outcome == "pending" ? "No stored procedures yet: the first sync has not finished."
+                     : "The plant system has no approved procedures for this machine yet.";
+                hint += " You can still build one from the manual with Procedure_Propose.";
+            }
+
+            if (show) ShowStoredCard(list, hint);
+
+            var json = Ok(list.Count == 0 ? "empty" : "listed");
+            json["count"] = list.Count;
+            json["procedures"] = items;
+            json["sync"] = outcome;
+            if (_librarySync?.LastSuccessUtc != null) json["last_synced_utc"] = _librarySync.LastSuccessUtc.Value.ToString("o");
+            if (hint != null) json["hint"] = hint;
+            json["procedure_open"] = Session.State != ProcedureState.Idle;
+            return json;
+        }
+
+        private void ShowStoredCard(IReadOnlyList<LibraryProcedure> list, string hint)
+        {
+            try
+            {
+                var presenter = Arture.Spatial.SpatialPresenter.GetOrCreate();
+                var body = new System.Text.StringBuilder();
+                if (list.Count == 0) body.Append(hint);
+                else
+                    foreach (var p in list.Take(8))
+                    {
+                        if (body.Length > 0) body.Append('\n');
+                        body.Append("• ").Append(p.Title).Append(" — ").Append(p.StepCount).Append(" steps");
+                        if (p.MinutesMax > 0) body.Append(" · ").Append(p.MinutesMin).Append('–').Append(p.MinutesMax).Append(" min");
+                    }
+                presenter.ShowText(new Arture.Spatial.TextSpec
+                {
+                    Channel = Arture.Spatial.SpatialChannels.Notes,
+                    Title = list.Count == 0 ? "No stored procedures" : "Available procedures",
+                    Body = body.ToString(),
+                    Footer = list.Count > 8 ? $"{list.Count - 8} more · say a name to open one" : list.Count > 0 ? "Say a name to open one" : null,
+                    Tone = list.Count == 0 ? Arture.Spatial.Tone.Notice : Arture.Spatial.Tone.Info,
+                    ChipText = "Procedures",
+                    Intent = Arture.Spatial.PlacementIntent.Reading,
+                    Seconds = 60
+                });
+            }
+            catch (Exception ex) { Debug.LogWarning("[Procedure] Could not show the procedure list card: " + ex.Message); }
+        }
+
         private string BuildInstructionBlock()
         {
             // The stored list only matters while no procedure is open; keep the instructions short otherwise.
@@ -645,6 +714,11 @@ namespace Arture.Procedures
                 case "Machine_GetComponents": label = "Machine identified"; break;
                 case "Machine_ShowAnswer": label = "Answer shown on machine"; break;
                 case "Machine_ShowMessage": label = "Card shown"; break;
+                case "Machine_Highlight": label = "Parts highlighted"; break;
+                case "Spatial_Compose": label = "Visual answer shown"; break;
+                case "Spatial_ShowText": case "Spatial_ShowImage": case "Spatial_ShowSymbol": label = "Shown on screen"; break;
+                case "Spatial_OpenWeb": label = "Web page requested"; break;
+                case "Procedure_ListStored": label = "Procedures listed"; break;
                 case "save_field_note": label = "Note saved"; break;
                 default: return; // procedure tools report their own activity
             }
@@ -679,6 +753,7 @@ namespace Arture.Procedures
             Register(specs, ProcedurePrompt.ToolAddNote, args => Instance != null ? Instance.AddNoteAsync(CommandOrigin.Voice, args?.Value<string>("note")) : Unavailable());
             Register(specs, ProcedurePrompt.ToolSetTitle, args => Instance != null ? Instance.SetTitleAsync(CommandOrigin.Voice, args?.Value<string>("title")) : Unavailable());
             Register(specs, ProcedurePrompt.ToolGetState, args => Task.FromResult(Instance != null ? Instance.GetStateJson() : new JObject { ["ok"] = false, ["error"] = "unavailable" }));
+            Register(specs, ProcedurePrompt.ToolListStored, args => Task.FromResult(Instance != null ? Instance.ListStoredJson(args?["show"]?.Type != JTokenType.Boolean || (bool)args["show"]) : new JObject { ["ok"] = false, ["error"] = "unavailable" }));
             Register(specs, ProcedurePrompt.ToolCapture, args => Instance != null ? Instance.CaptureForQueryAsync(args?.Value<string>("question")) : Unavailable());
         }
 

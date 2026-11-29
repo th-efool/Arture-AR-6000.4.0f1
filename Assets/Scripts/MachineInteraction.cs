@@ -49,6 +49,9 @@ public class MachineInteraction : MonoBehaviour
 
     private MachineProfile profile;
     private TextPanelIndicator activeCard;
+    private TextPanelIndicator pinnedCard;     // the procedure step card: its own slot, survives transient answers
+    private Indicator pinnedSymbol;
+    private Renderer[] transientRenderers;     // renderers of what was asked about (card anchor); selectedRenderers adds the step part
     private Indicator activeSymbol;
     private readonly List<Indicator> activeTags = new List<Indicator>();
     private string selectedLabel;
@@ -80,6 +83,8 @@ public class MachineInteraction : MonoBehaviour
 
     /// <summary>The answer/message/step card currently owned by this machine (null when none).</summary>
     public TextPanelIndicator ActiveCard => activeCard;
+    /// <summary>The running procedure step's card (null when no procedure step is shown). Independent of <see cref="ActiveCard"/>.</summary>
+    public TextPanelIndicator PinnedCard => pinnedCard;
     /// <summary>The 3D arrow shown for point_arrow / turn_arrow messages (null when none).</summary>
     public Indicator ActiveSymbol => activeSymbol;
     public GameObject SelectedObject => selectedObject;
@@ -391,7 +396,8 @@ public class MachineInteraction : MonoBehaviour
         ClearVisuals();
 
         selectedObject = selected.GameObjectRef;
-        selectedRenderers = ResolveComponentRenderers(selectedObject);
+        transientRenderers = ResolveComponentRenderers(selectedObject);
+        selectedRenderers = WithPinnedRenderers(transientRenderers);
 
         bool highlightApplied = false;
         string highlightError = null;
@@ -506,7 +512,8 @@ public class MachineInteraction : MonoBehaviour
         foreach (var r in resolved)
             foreach (var rr in ResolveComponentRenderers(r.go))
                 if (!renderers.Contains(rr)) renderers.Add(rr);
-        selectedRenderers = renderers.ToArray();
+        transientRenderers = renderers.ToArray();
+        selectedRenderers = WithPinnedRenderers(transientRenderers); // a running procedure step stays highlighted too
         string highlightError = null;
         bool highlighted = selectedRenderers.Length > 0 && ApplySelectionAndRevealEffect(out highlightError);
         selectedLabel = string.Join(", ", resolved.ConvertAll(r => r.name));
@@ -616,9 +623,10 @@ public class MachineInteraction : MonoBehaviour
 
         ClearVisuals();
         selectedObject = target != null ? target : gameObject;
-        selectedRenderers = ResolveComponentRenderers(selectedObject);
-        if (selectedRenderers.Length == 0)
-            selectedRenderers = GetComponentsInChildren<Renderer>(true);
+        transientRenderers = ResolveComponentRenderers(selectedObject);
+        if (transientRenderers.Length == 0)
+            transientRenderers = GetComponentsInChildren<Renderer>(true);
+        selectedRenderers = WithPinnedRenderers(transientRenderers);
 
         string uiError = null;
         selectedLabel = string.IsNullOrEmpty(componentName) ? "machine" : componentName;
@@ -835,6 +843,7 @@ public class MachineInteraction : MonoBehaviour
     /// </summary>
     public JObject SetPinnedFocus(string component, string header, string body, string messageType, string direction)
     {
+        DismissPinnedCard(); // a new step replaces the old step card
         pinned = new PinnedFocus
         {
             Component = string.IsNullOrWhiteSpace(component) ? null : component.Trim(),
@@ -852,8 +861,85 @@ public class MachineInteraction : MonoBehaviour
         if (pinned == null)
             return;
         pinned = null;
+        DismissPinnedCard();
         if (showingPinned)
             ClearVisuals();
+    }
+
+    /// <summary>The step part's GameObject, or null when the step has no (resolvable) component.</summary>
+    private GameObject ResolvePinnedObject()
+    {
+        if (pinned?.Component == null) return null;
+        if (profile == null) profile = GetComponent<MachineProfile>();
+        if (profile == null || !Enum.IsDefined(typeof(MachineType), profile.MachineType)) return null;
+        try
+        {
+            Type enumType = MachineDefinitions.GetComponentEnumType(profile.MachineType);
+            MachineComponent comp = FindMatchingComponent(pinned.Component, enumType, out _);
+            return comp != null && comp.GameObjectRef != null && comp.GameObjectRef.activeInHierarchy ? comp.GameObjectRef : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Adds the running procedure step's part to a highlight set so answers and group highlights never drop it.</summary>
+    private Renderer[] WithPinnedRenderers(Renderer[] renderers)
+    {
+        GameObject step = ResolvePinnedObject();
+        if (step == null) return renderers;
+        var merged = new List<Renderer>(renderers ?? Array.Empty<Renderer>());
+        foreach (Renderer r in ResolveComponentRenderers(step))
+            if (!merged.Contains(r)) merged.Add(r);
+        return merged.ToArray();
+    }
+
+    private void DismissPinnedCard()
+    {
+        var presenter = SpatialPresenter.Instance;
+        foreach (Indicator i in new Indicator[] { pinnedCard, pinnedSymbol })
+        {
+            if (i == null) continue;
+            if (presenter != null) presenter.Dismiss(i);
+            else DestroyRuntimeObject(i.gameObject);
+        }
+        pinnedCard = null;
+        pinnedSymbol = null;
+    }
+
+    /// <summary>The step card (and arrow for point/turn steps) on the procedure channel; independent of transient cards.</summary>
+    private void ShowPinnedCard()
+    {
+        DismissPinnedCard();
+        if (!showCards || pinned == null) return;
+        var presenter = SpatialPresenter.GetOrCreate(gameObject.scene);
+        SpatialAnchor anchor = pinned.Component != null ? CreateComponentAnchor(pinned.Component, out _) : null;
+        if (anchor == null) anchor = CreateMachineAnchor();
+
+        string type = SpatialParse.Normalize(pinned.MessageType);
+        pinnedCard = presenter.ShowText(new TextSpec
+        {
+            Channel = SpatialChannels.Procedure,
+            Title = pinned.Header,
+            Body = pinned.Body,
+            Tone = SpatialParse.ToneOr(pinned.MessageType, Tone.Info),
+            ChipText = "Step",
+            Anchor = anchor,
+            Intent = PlacementIntent.NearTarget,
+            Lifetime = LifetimeMode.Pinned
+        });
+
+        if (pinned.Component != null && (type == "pointarrow" || type == "turnarrow"))
+        {
+            bool left = string.Equals(pinned.Direction, "left", StringComparison.OrdinalIgnoreCase);
+            pinnedSymbol = presenter.ShowSymbol(new SymbolSpec
+            {
+                Channel = "procedure.symbol",
+                Kind = IndicatorKind.Arrow,
+                Arrow = type == "turnarrow" ? (left ? ArrowVariant.RotateCounterClockwise : ArrowVariant.RotateClockwise) : ArrowVariant.Point,
+                Direction = type == "pointarrow" ? (pinned.Direction == "forward" ? "away" : pinned.Direction) : null,
+                Anchor = anchor,
+                Lifetime = LifetimeMode.Pinned
+            });
+        }
     }
 
     /// <summary>Maps a spoken/model-supplied component name to this machine's exact identifier, or null.</summary>
@@ -886,32 +972,33 @@ public class MachineInteraction : MonoBehaviour
         applyingPinned = true;
         try
         {
-            string text = string.IsNullOrEmpty(pinned.Body) ? pinned.Header : pinned.Header + "\n" + pinned.Body;
-            JObject result = null;
+            // Back to "step only": drop transient answers/tags, re-highlight the step part, keep the step card.
+            ClearVisuals();
 
-            if (pinned.Component != null)
+            string highlightError = null;
+            bool highlighted = false;
+            GameObject step = ResolvePinnedObject();
+            if (step != null)
             {
-                result = Machine_ShowAnswer(new JObject { ["component"] = pinned.Component, ["answer"] = pinned.Body });
-                if (activeCard != null)
-                {
-                    // The step card: step header as the title, instruction as the body, step tone on the chip.
-                    activeCard.SetContent(pinned.Header, pinned.Body, null, SpatialParse.ToneOr(pinned.MessageType, Tone.Info), "Step");
-                    SpatialPresenter.Instance?.Touch(activeCard.Id);
-                }
+                selectedObject = step;
+                transientRenderers = null;
+                selectedRenderers = ResolveComponentRenderers(step);
+                highlighted = selectedRenderers.Length > 0 && ApplySelectionAndRevealEffect(out highlightError);
+                if (!highlighted) { selectedObject = null; selectedRenderers = null; }
             }
 
-            if (result == null || !result.Value<bool>("ok"))
-            {
-                // No component, or it cannot be highlighted: anchor the card above the whole machine.
-                result = Machine_ShowMessage(new JObject
-                {
-                    ["type"] = pinned.MessageType,
-                    ["text"] = text,
-                    ["direction"] = pinned.Direction
-                });
-            }
+            // The card is only rebuilt when it is missing (e.g. cards were turned off then on, or the presenter reset).
+            if (pinnedCard == null || pinnedCard.Removing) ShowPinnedCard();
 
-            showingPinned = selectedObject != null || activeCard != null;
+            showingPinned = highlighted || pinnedCard != null;
+            var result = new JObject
+            {
+                ["ok"] = highlighted || pinnedCard != null,
+                ["component"] = pinned.Component ?? string.Empty,
+                ["highlighted"] = highlighted,
+                ["uiDisplayed"] = pinnedCard != null
+            };
+            if (!string.IsNullOrEmpty(highlightError)) result["highlightError"] = highlightError;
             return result;
         }
         finally
@@ -959,6 +1046,7 @@ public class MachineInteraction : MonoBehaviour
 
         selectedObject = null;
         selectedRenderers = null;
+        transientRenderers = null;
     }
 
     private static void DestroyRuntimeObject(UnityEngine.Object obj)
@@ -1271,7 +1359,8 @@ public class MachineInteraction : MonoBehaviour
     /// <summary>Bounds of the current selection (highlighted component, or the whole machine for typed messages).</summary>
     private Bounds? GetSelectionBounds()
     {
-        Bounds? b = EncapsulateRenderers(selectedRenderers);
+        // The card follows the part(s) that were asked about, not the pinned step part that is highlighted alongside.
+        Bounds? b = EncapsulateRenderers(transientRenderers ?? selectedRenderers);
         if (b.HasValue) return b;
         return selectedObject != null ? new Bounds(selectedObject.transform.position, Vector3.one * 0.05f) : (Bounds?)null;
     }
@@ -1445,12 +1534,14 @@ public class MachineInteraction : MonoBehaviour
     private void OnDisable()
     {
         ClearVisuals();
+        DismissPinnedCard();
         UnbindConversationEvents();
     }
 
     private void OnDestroy()
     {
         ClearVisuals();
+        DismissPinnedCard();
         UnbindConversationEvents();
     }
 }

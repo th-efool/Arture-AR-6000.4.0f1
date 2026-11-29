@@ -131,7 +131,10 @@ namespace Arture.Spatial
         public float LocalScale { get; private set; } = 1f;
 
         /// <summary>Local × the worker's global size preference.</summary>
-        public float EffectiveScale => LocalScale * (Presenter != null ? Presenter.GlobalScale : 1f);
+        public float EffectiveScale => LocalScale * FitScale * (Presenter != null ? Presenter.GlobalScale : 1f);
+
+        /// <summary>Set by the layout solver when many panels share the view (0.75–1).</summary>
+        internal float FitScale = 1f;
 
         public bool IsSelected => _selected;
 

@@ -112,6 +112,25 @@ namespace Arture.Spatial.Editor
             };
             Shot(rig, dir, "phone_4_compose", SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, compose);
             Shot(rig, dir, "headset_4_compose", SpatialMedium.Headset, 1920, 1080, 72f, HeadsetView, compose);
+            Action procedureMulti = () =>
+            {
+                // A running step (motor), then a rich answer on top of it: everything must be visible at once.
+                rig.Machine.SetPinnedFocus("ElectricMotor", "Step 2/5 · Isolate motor", "Switch off and lock the supply before opening the terminal box.", "warning", "right");
+                SpatialTools.ComposeAsync(new JObject
+                {
+                    ["highlight"] = new JArray("PumpCasing", "Impeller"),
+                    ["title"] = "Seal location",
+                    ["answer"] = "The mechanical seal sits behind the impeller inside the casing.",
+                    ["keep_existing"] = true,
+                    ["items"] = new JArray(
+                        new JObject { ["type"] = "text", ["title"] = "Before you open it", ["text"] = "Drain the casing and close both flange valves.", ["type_"] = "x" },
+                        new JObject { ["type"] = "web", ["url"] = "https://www.example.com/seal-guide", ["reason"] = "Seal replacement guide." })
+                }).GetAwaiter().GetResult();
+                var media = SpatialPresenter.Instance.ShowMedia(new MediaSpec { Channel = SpatialChannels.Media, Caption = "Seal diagram", Items = { new MediaItem { Url = "local://sample" } } });
+                if (media != null && image != null) media.ShowTexture(image, "Sample image · Wikimedia Commons");
+            };
+            Shot(rig, dir, "phone_5_procedure_multi", SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, procedureMulti);
+            Shot(rig, dir, "headset_5_procedure_multi", SpatialMedium.Headset, 1920, 1080, 72f, HeadsetView, procedureMulti);
             Shot(rig, dir, "closeup_link_tags", SpatialMedium.Headset, 1600, 1200, 50f, CloseView, () =>
             {
                 rig.Machine.Machine_Highlight(new JObject { ["components"] = new JArray("ElectricMotor", "ShaftCoupling", "Impeller") });
@@ -207,6 +226,7 @@ namespace Arture.Spatial.Editor
         private static void Shot(Rig rig, string dir, string name, SpatialMedium medium, int w, int h, float fov, Action<Rig> frame, Action populate)
         {
             // Fresh presenter per shot so the medium override applies.
+            rig.Machine.ClearPinnedFocus();
             rig.Machine.ClearAnswer();
             if (SpatialPresenter.Instance != null) UnityEngine.Object.DestroyImmediate(SpatialPresenter.Instance.gameObject);
             SpatialPresenter.MediumOverride = medium;
@@ -223,8 +243,9 @@ namespace Arture.Spatial.Editor
             catch (Exception ex) { Debug.LogException(ex); }
 
             // Layout settles over a few passes (content size → solver → leaders).
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
+                if (i >= 2) Thread.Sleep(450); // the solver keeps a slot for 0.4 s of real time; let it re-evaluate like live frames
                 Canvas.ForceUpdateCanvases();
                 foreach (var ind in presenter.Active)
                     if (ind is PanelIndicator p && p.Root != null)

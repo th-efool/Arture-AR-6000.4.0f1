@@ -40,7 +40,7 @@ namespace Arture.Spatial
         private const float FollowDeadZoneDeg = 15f;   // lazy-follow dead zone for unanchored panels
         private const float FollowMoveMeters = 0.5f;
         private const float KeepInvalidSlotSeconds = 0.4f;
-        private const float MaxYaw = 70f, MinPitch = -40f, MaxPitch = 14f;
+        private const float MaxYaw = 58f, MinPitch = -40f, MaxPitch = 26f; // inside a Quest's ~110° horizontal field of view
         private const float ReadingPitch = -8f;
 
         private readonly SpatialPresenter _presenter;
@@ -121,6 +121,22 @@ namespace Arture.Spatial
                     var r = BoundsAngles(cb, eye);
                     if (r.Valid && !_work.Exists(w => Mathf.Approximately(w.YMin, r.YMin) && Mathf.Approximately(w.PMin, r.PMin))) _work.Add(r);
                 }
+
+            // Many panels: shrink them all a little (never below 0.75 so body text stays above the 13 dmm floor) so they fit the view.
+            float needed = 0f;
+            foreach (var panel in _panels)
+            {
+                if (panel.UserPlaced && panel.Placed) continue;
+                Vector2 sz = panel.SizeUnits;
+                if (sz.x < 1f) { SpatialStyle.ForceLayout(panel.Root); sz = panel.SizeUnits; }
+                float k = panel.LocalScale * panel.Presenter.GlobalScale;
+                needed += (Mathf.Atan(sz.x * k / 1000f) * Mathf.Rad2Deg + GapDeg) * (Mathf.Atan(sz.y * k / 1000f) * Mathf.Rad2Deg + GapDeg);
+            }
+            float viewArea = 2f * MaxYaw * 0.85f * (MaxPitch - MinPitch) * 0.8f;
+            foreach (var w in _work) viewArea -= Mathf.Max(0f, (w.YMax - w.YMin + 6f) * (w.PMax - w.PMin + 6f));
+            float fit = needed > 1f ? Mathf.Clamp(Mathf.Sqrt(Mathf.Max(viewArea, 400f) / needed), 0.75f, 1f) : 1f;
+            foreach (var panel in _panels)
+                panel.FitScale = (panel.UserPlaced && panel.Placed) ? 1f : fit;
 
             float now = Time.realtimeSinceStartup;
             float smoothing = dt >= 1f ? 1f : 1f - Mathf.Exp(-10f * dt);
@@ -217,13 +233,16 @@ namespace Arture.Spatial
                 Add(0f, -22f, d);
             }
 
-            // Reading arc (also the fallback for everything).
+            // Reading grid (also the fallback for everything): rows above / at / below the reading line, columns outward
+            // from the centre, nearest slots first, so any number of panels find a free spot.
             float rd = SpatialStyle.ReadingDistance;
-            Add(0f, ReadingPitch, rd);
-            Add(halfW * 2f + gap, ReadingPitch, rd);
-            Add(-(halfW * 2f + gap), ReadingPitch, rd);
-            Add(0f, ReadingPitch - halfH * 2f - gap, rd);
-            Add(halfW * 2f + gap, ReadingPitch - halfH * 2f - gap, rd);
+            float colStep = halfW * 2f + gap, rowStep = halfH * 2f + gap;
+            var grid = new List<Candidate>();
+            for (int row = -2; row <= 2; row++)
+            for (int col = -3; col <= 3; col++)
+                grid.Add(new Candidate { Yaw = col * colStep, Pitch = ReadingPitch - row * rowStep, Distance = Mathf.Max(0.85f, rd) });
+            grid.Sort((a, b) => (Mathf.Abs(a.Yaw) + Mathf.Abs(a.Pitch - ReadingPitch) * 0.6f).CompareTo(Mathf.Abs(b.Yaw) + Mathf.Abs(b.Pitch - ReadingPitch) * 0.6f));
+            _candidates.AddRange(grid);
         }
 
         private void Add(float yaw, float pitch, float distance) =>
@@ -249,10 +268,22 @@ namespace Arture.Spatial
             for (int c = 0; c < _candidates.Count; c++)
             {
                 var r = ARect.Around(_candidates[c].Yaw, _candidates[c].Pitch, halfW, halfH);
+                // A panel outside the field of view is worse than one that overlaps: only consider on-screen slots.
+                if (r.YMin < -MaxYaw || r.YMax > MaxYaw || r.PMin < MinPitch - 10f || r.PMax > MaxPitch + 8f) continue;
                 float score = Mathf.Abs(_candidates[c].Yaw) * 0.05f; // mild preference for central slots
                 foreach (var o in _occupied) score += OverlapArea(r, o) * 3f; // panels on panels is worst
                 foreach (var w in _work) score += OverlapArea(r, w);
                 if (score < bestScore) { bestScore = score; best = c; }
+            }
+            if (bestScore == float.MaxValue)
+            {
+                // No slot is fully on screen: take the one closest to the view centre rather than an arbitrary (maybe invisible) one.
+                float nearest = float.MaxValue;
+                for (int c = 0; c < _candidates.Count; c++)
+                {
+                    float d = Mathf.Abs(_candidates[c].Yaw) + Mathf.Abs(_candidates[c].Pitch - ReadingPitch);
+                    if (d < nearest) { nearest = d; best = c; }
+                }
             }
             return best;
         }
@@ -363,59 +394,64 @@ namespace Arture.Spatial
             }
 
             float smoothing = dt >= 1f ? 1f : 1f - Mathf.Exp(-12f * dt);
-            float cursorTop = topY;
-            float cursorBottom = bottomY;
             Rect work = ProjectWork(cam, safe);
 
+            // ---- pass 1: which band each card goes to (nominal size), and how tall each band wants to be
+            var auto = new List<PanelIndicator>();
+            var bandOf = new Dictionary<PanelIndicator, bool>(); // true = bottom band
+            var natural = new Dictionary<PanelIndicator, Vector2>();
+            float topNeed = 0f, bottomNeed = 0f;
             foreach (var panel in _panels)
             {
                 var root = panel.Root;
                 root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
                 root.pivot = new Vector2(0.5f, 1f);
                 if (root.rect.height < 1f) SpatialStyle.ForceLayout(root);
-                float scale = panel.EffectiveScale;
-                if (!Mathf.Approximately(root.localScale.x, scale)) root.localScale = Vector3.one * scale;
-                float h = root.rect.height * scale;
+                if (panel.UserPlaced && panel.Placed) continue;
 
+                float w = root.rect.width * panel.EffectiveScale, h = root.rect.height * panel.EffectiveScale;
+                natural[panel] = new Vector2(w, h);
                 bool hasTarget = TryProjectAnchor(panel, cam, safe, out Vector2 targetLocal);
-
-                if (panel.UserPlaced && panel.Placed)
-                {
-                    UpdateLeaderPhone(panel, hasTarget, targetLocal);
-                    continue;
-                }
-
                 bool surface = panel.Kind == IndicatorKind.Media || panel.Kind == IndicatorKind.Web;
-                Vector2 pos;
-                if (!surface)
-                {
-                    // Top band or bottom band: whichever hides less of the machine and never the target itself.
-                    float w = root.rect.width * scale;
-                    var top = new Rect(-w * 0.5f, cursorTop - h, w, h);
-                    var bottom = new Rect(-w * 0.5f, cursorBottom, w, h);
-                    float topScore = ScreenOverlap(top, work) + (hasTarget && top.Contains(targetLocal) ? 1e9f : 0f);
-                    float bottomScore = ScreenOverlap(bottom, work) * 1.05f + (hasTarget && bottom.Contains(targetLocal) ? 1e9f : 0f)
-                                        + (bottom.yMax > cursorTop ? 1e8f : 0f); // bands must not collide
-                    if (bottomScore < topScore)
-                    {
-                        pos = new Vector2(0f, cursorBottom + h);
-                        cursorBottom += h + margin;
-                    }
-                    else
-                    {
-                        pos = new Vector2(0f, cursorTop);
-                        cursorTop -= h + margin;
-                    }
-                }
+                bool bottom;
+                if (surface) bottom = true;
                 else
                 {
-                    pos = new Vector2(0f, cursorBottom + h);
-                    cursorBottom += h + margin;
+                    // Whichever band hides less of the machine, never the card's own target.
+                    var top = new Rect(-w * 0.5f, topY - topNeed - h, w, h);
+                    var low = new Rect(-w * 0.5f, bottomY + bottomNeed, w, h);
+                    float topScore = ScreenOverlap(top, work) + (hasTarget && top.Contains(targetLocal) ? 1e9f : 0f);
+                    float lowScore = ScreenOverlap(low, work) * 1.05f + (hasTarget && low.Contains(targetLocal) ? 1e9f : 0f);
+                    bottom = lowScore < topScore;
                 }
+                bandOf[panel] = bottom;
+                auto.Add(panel);
+                if (bottom) bottomNeed += h + margin; else topNeed += h + margin;
+            }
+
+            // ---- pass 2: one common scale so both bands fit between the reserved regions, then place
+            float room = Mathf.Max(200f, topY - bottomY);
+            float fit = Mathf.Clamp((room - margin) / Mathf.Max(1f, topNeed + bottomNeed), 0.5f, 1f);
+            float cursorTop = topY;
+            float cursorBottom = bottomY;
+            foreach (var panel in auto)
+            {
+                var root = panel.Root;
+                float s = panel.EffectiveScale * fit;
+                if (!Mathf.Approximately(root.localScale.x, s)) root.localScale = Vector3.one * s;
+                float h = natural[panel].y * fit;
+                Vector2 pos;
+                if (bandOf[panel]) { pos = new Vector2(0f, cursorBottom + h); cursorBottom += h + margin; }
+                else { pos = new Vector2(0f, cursorTop); cursorTop -= h + margin; }
 
                 if (!panel.Placed || smoothing >= 1f) { root.anchoredPosition = pos; panel.Placed = true; }
                 else root.anchoredPosition = Vector2.Lerp(root.anchoredPosition, pos, smoothing);
                 panel.TargetScreen = pos;
+            }
+
+            foreach (var panel in _panels)
+            {
+                bool hasTarget = TryProjectAnchor(panel, cam, safe, out Vector2 targetLocal);
                 UpdateLeaderPhone(panel, hasTarget, targetLocal);
             }
         }

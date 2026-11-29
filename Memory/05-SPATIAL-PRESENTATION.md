@@ -94,6 +94,12 @@ Slate `rgba(18,21,26,0.90)` + 1.4 dmm light rim, tone colour only on the chip pi
 - **Asking about the screen / the world.** `Spatial_List` returns each indicator's content (card text, media state, page URL, selection). Real-world questions use the existing `capture_pov_snapshot` (Memory/04, rule P6); snapshots never contain our UI.
 - **Smart composition** lives in the prompt (rules S1–S6 in `SpatialTools.Instructions`): question type → visual (single part → ShowAnswer; several → Highlight; relation/flow → link; action → arrow/hand + one note; hazard → sign; "show me" → image; mixed → one Compose call), bounded by the worker's density preference.
 
+### 5.2 Many panels at once, and procedures
+
+- **Procedure step + extras.** The step part/card are never replaced by answers or groups (see Memory/04 §3.4). The base prompt rule 2 (`ConvoAIMicPermissionStarter`) no longer forces `Machine_ShowAnswer` for every component question: one part → ShowAnswer, several parts/mixed visuals → `Machine_Highlight` / `Spatial_Compose`.
+- **Layout under load.** Phone: cards are split between a top and a bottom band, then scaled by one common factor (≥ 0.5) so both bands fit with no overlap. Headset: when several panels compete, all shrink together (≥ 0.75, keeping body text above the 13 dmm floor); candidate slots are a reading grid (3 columns × rows above/at/below the reading line) inside the ±58° field of view; with no free slot the least-overlapping on-screen slot is used, never an off-screen one. Slots are kept for 0.4 s of real time, so the snapshot harness waits between passes.
+- **Review images:** `phone_5_procedure_multi` / `headset_5_procedure_multi` (step + group + note + image + web confirm).
+
 ## 6. Invariants
 1. Only the presenter creates/destroys indicators; everything else holds ids/components and calls `Dismiss`.
 2. The presenter hides its roots while `PovCaptureService` captures (snapshots never contain our UI).

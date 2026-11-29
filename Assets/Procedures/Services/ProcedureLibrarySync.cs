@@ -22,6 +22,15 @@ namespace Arture.Procedures
         /// <summary>Raised on the main thread after a pull changed the library.</summary>
         public event Action LibraryChanged;
 
+        /// <summary>
+        /// Why the library looks the way it does: "pending" (no pull yet), "not_configured" (backend URL, ingest key or
+        /// asset code missing), "ok", or "failed: reason". Reported by Procedure_ListStored so an empty list is explained.
+        /// </summary>
+        public string LastOutcome { get; private set; } = "pending";
+
+        /// <summary>UTC time of the last successful pull, if any.</summary>
+        public DateTime? LastSuccessUtc { get; private set; }
+
         private ProcedureLibrary _library;
         private Func<OpenAIConfig> _config;
         private float _nextAttempt;
@@ -61,6 +70,7 @@ namespace Arture.Procedures
                 string asset = cfg != null ? cfg.assetCode?.Trim() : null;
                 if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(key) || string.IsNullOrEmpty(asset))
                 {
+                    LastOutcome = "not_configured";
                     _nextAttempt = Time.realtimeSinceStartup + RefreshSeconds; // not configured: keep the cache, check again later
                     return;
                 }
@@ -75,6 +85,7 @@ namespace Arture.Procedures
 
                 if (!resp.Ok)
                 {
+                    LastOutcome = "failed: " + (string.IsNullOrEmpty(resp.Error) ? "request failed" : resp.Error);
                     if (resp.PermanentFailure) Debug.LogWarning($"[Procedure] Library pull refused: {resp.Error}");
                     // Permanent failures (bad key, unknown asset) wait a full cycle; transient ones retry sooner.
                     if (resp.PermanentFailure) _nextAttempt = Time.realtimeSinceStartup + RefreshSeconds;
@@ -83,6 +94,8 @@ namespace Arture.Procedures
 
                 int changes = _library.ApplyResponse(asset, resp.Body, !full);
                 _library.Save();
+                LastOutcome = "ok";
+                LastSuccessUtc = DateTime.UtcNow;
                 _nextAttempt = Time.realtimeSinceStartup + RefreshSeconds;
                 if (changes > 0)
                 {
@@ -93,6 +106,7 @@ namespace Arture.Procedures
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                LastOutcome = "failed: " + ex.Message;
                 Debug.LogWarning($"[Procedure] Library pull failed: {ex.Message}");
             }
             finally

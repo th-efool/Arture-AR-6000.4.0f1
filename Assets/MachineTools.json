@@ -25,7 +25,7 @@
     {
       "type": "function",
       "name": "Machine_ShowAnswer",
-      "description": "Highlight one machine component and display an answer label above it. Call for every component question, including follow-up questions about the same or another component. The previous highlight and label are replaced automatically. Use an exact component identifier returned by Machine_GetComponents. Check the returned highlighted, uiDisplayed, highlightError, and uiError fields before claiming the highlight or label succeeded.",
+      "description": "Highlight ONE machine component and display an answer card beside it. Call for single-component questions, including follow-ups. For several parts, comparisons or mixed visuals use Machine_Highlight or Spatial_Compose instead. A running procedure step stays highlighted alongside the answer. The previous highlight and label are replaced automatically. Use an exact component identifier returned by Machine_GetComponents. Check the returned highlighted, uiDisplayed, highlightError, and uiError fields before claiming the highlight or label succeeded.",
       "parameters": {
         "type": "object",
         "properties": {

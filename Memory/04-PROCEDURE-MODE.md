@@ -87,7 +87,7 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
    - Voice commands cancel any pending UI narration.
 4. **Step highlight survives conversation.**
    - The step is shown through `MachineInteraction.SetPinnedFocus`. User speech and the 12 s auto-clear never remove it.
-   - A Q&A answer covers it temporarily; `ClearAnswer` restores it.
+   - The step card is its own indicator (`PinnedCard`, channel `procedure`), separate from answer cards (`ActiveCard`). Answers, `Machine_Highlight` groups and `Spatial_Compose` scenes are **added to** the step: the step part is always part of the highlight set (`WithPinnedRenderers`), and the step card stays visible. When the transient visuals clear (next user speech, 12 s), the step part and card remain. Validator checks 10a-10d cover this.
    - Component tours are refused while a step is pinned.
    - The controller re-applies the focus every second if the machine was placed after the step started.
 5. **The vision tool sends the image item before the tool output.** `capture_pov_snapshot` awaits `SendUserImageAsync` inside its handler, so the model sees the image when it continues.
@@ -100,6 +100,7 @@ The state machine (`Core/ProcedureSession.cs`, Unity-free, EditMode-tested) is t
 
 ## 4. Where to butt in
 
+- **Listing stored procedures.** `Procedure_ListStored(show?)` always answers: the cached list, or why it is empty (`ProcedureLibrarySync.LastOutcome`: `pending`, `not_configured` = backend URL/ingest key/asset code missing, `failed: …`, `ok`), and shows a card. Works during a running procedure. Rule P0 makes the model always call it and speak the result.
 - **Stored SOP library (implemented)**: SOPs authored on the backend reach the device through `ProcedureLibrarySync` and are cached in `ProcedureLibrary`.
   - While no procedure is open, the instruction block lists them, up to 20, as `STORED PROCEDURES` (`key: title (steps, min-max min, category)`).
   - Rule P0 makes the model call `Procedure_ProposeStored(procedure_key)` instead of generating steps with `Procedure_Propose`.

@@ -341,6 +341,43 @@ public static class MachineInteractionValidator
                 interaction.ActiveRuntimeMaterialCount == 0 &&
                 remainingOutlines == 0,
                 $"allMaterialsRestored={allMaterialsRestored}, activeCard={interaction.ActiveCard != null}, remainingOutlines={remainingOutlines}, runtimeMats={interaction.ActiveRuntimeMaterialCount}");
+
+            // 10. A running procedure step must survive multi-part highlights and answers (regression: it used to be wiped).
+            interaction.SetPinnedFocus("ElectricMotor", "Step 2/5 · Isolate motor", "Switch off and lock the supply.", "warning", "right");
+            bool stepCardShown = interaction.PinnedCard != null;
+            interaction.Machine_Highlight(new JObject
+            {
+                ["components"] = new JArray("PumpCasing", "Impeller", "SuctionFlange"),
+                ["title"] = "Water path",
+                ["answer"] = "Water enters the suction flange and leaves through the casing."
+            });
+            Renderer stepRenderer = electricMotorTr.GetComponentsInChildren<Renderer>()
+                .First(r => !r.transform.IsChildOf(terminalBoxTr) && !r.name.EndsWith("_OutlineHalo"));
+            Renderer impellerNow = impellerTr.GetComponentsInChildren<Renderer>().First(r => !r.name.EndsWith("_OutlineHalo"));
+            bool stepStillHighlighted = stepRenderer.sharedMaterial.renderQueue < 2500;
+            bool groupHighlighted = impellerNow.sharedMaterial.renderQueue < 2500;
+            bool bothCards = interaction.PinnedCard != null && interaction.ActiveCard != null && interaction.PinnedCard != interaction.ActiveCard;
+            AssertCheck("10a. Multi-Highlight Keeps the Procedure Step Part and Card",
+                stepCardShown && stepStillHighlighted && groupHighlighted && bothCards && interaction.ActiveTags.Count == 3,
+                $"stepCard={stepCardShown}, stepStillHighlighted={stepStillHighlighted}, groupHighlighted={groupHighlighted}, bothCards={bothCards}, tags={interaction.ActiveTags.Count}");
+
+            JObject answerOverStep = interaction.Machine_ShowAnswer(new JObject { ["component"] = "Impeller", ["answer"] = "Rotates to add pressure." });
+            stepStillHighlighted = electricMotorTr.GetComponentsInChildren<Renderer>()
+                .First(r => !r.transform.IsChildOf(terminalBoxTr) && !r.name.EndsWith("_OutlineHalo")).sharedMaterial.renderQueue < 2500;
+            AssertCheck("10b. Single Answer Keeps the Procedure Step Part and Card",
+                answerOverStep["ok"]?.Value<bool>() == true && stepStillHighlighted && interaction.PinnedCard != null && interaction.ActiveCard != null,
+                $"stepStillHighlighted={stepStillHighlighted}, pinnedCard={interaction.PinnedCard != null}, answerCard={interaction.ActiveCard != null}");
+
+            interaction.OnUserSpeaking(true); // next question: the transient answer clears, the step stays
+            stepStillHighlighted = electricMotorTr.GetComponentsInChildren<Renderer>()
+                .First(r => !r.transform.IsChildOf(terminalBoxTr) && !r.name.EndsWith("_OutlineHalo")).sharedMaterial.renderQueue < 2500;
+            AssertCheck("10c. Step Stays After the Answer Clears; Cleared with the Procedure",
+                interaction.ActiveCard == null && interaction.PinnedCard != null && stepStillHighlighted && interaction.ActiveTags.Count == 0,
+                $"activeCard={interaction.ActiveCard != null}, pinnedCard={interaction.PinnedCard != null}, stepStillHighlighted={stepStillHighlighted}");
+            interaction.ClearPinnedFocus();
+            AssertCheck("10d. Ending the Procedure Clears the Step",
+                interaction.PinnedCard == null && interaction.ActiveRendererStateCount == 0 && interaction.OutlineObjects.Count == 0,
+                $"pinnedCard={interaction.PinnedCard != null}, rendererStates={interaction.ActiveRendererStateCount}, outlines={interaction.OutlineObjects.Count}");
         }
         finally
         {
