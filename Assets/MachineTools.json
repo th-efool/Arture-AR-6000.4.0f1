@@ -44,6 +44,23 @@
     },
     {
       "type": "function",
+      "name": "Machine_Highlight",
+      "description": "Highlight SEVERAL machine components at once (comparisons, parts that work together, a step touching more than one part). Each part gets a name tag; optional title/answer shows one card for the group. Use Machine_ShowAnswer for a single part. Replaces the previous highlight.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "components": { "type": "array", "items": { "type": "string" }, "description": "Exact component identifiers from Machine_GetComponents." },
+          "title": { "type": "string", "description": "Optional short card title." },
+          "answer": { "type": "string", "description": "Optional concise answer shown on the group card." },
+          "labels": { "type": "array", "items": { "type": "string" }, "description": "Optional tag text per component (same order), e.g. 'inlet', 'outlet'." },
+          "tags": { "type": "boolean", "description": "Show a name tag on each part (default true for 2+ parts)." }
+        },
+        "required": ["components"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "type": "function",
       "name": "Machine_ShowMessage",
       "description": "Display a typed spatial message on the machine using the shared icon, color, header, and text card. Use this for alerts, warnings, information, or directional guidance. For component questions that require highlighting, use Machine_ShowAnswer instead. The previous message and highlight are replaced automatically. Check uiDisplayed and uiError before claiming the card appeared.",
       "parameters": {

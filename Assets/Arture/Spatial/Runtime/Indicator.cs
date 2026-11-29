@@ -123,6 +123,49 @@ namespace Arture.Spatial
         /// <summary>Size in canvas units (dmm on the headset, reference units on the phone).</summary>
         public Vector2 SizeUnits => Root != null ? Root.rect.size : Vector2.zero;
 
+        // ---- selection & size
+        private Image _rimImage;
+        private bool _selected;
+
+        /// <summary>This panel's own size multiplier (Spatial_Resize / +− buttons), 0.6–1.8.</summary>
+        public float LocalScale { get; private set; } = 1f;
+
+        /// <summary>Local × the worker's global size preference.</summary>
+        public float EffectiveScale => LocalScale * (Presenter != null ? Presenter.GlobalScale : 1f);
+
+        public bool IsSelected => _selected;
+
+        public void SetLocalScale(float scale)
+        {
+            LocalScale = Mathf.Clamp(scale, 0.6f, 1.8f);
+            ApplyScale();
+        }
+
+        public void Grow() => SetLocalScale(LocalScale * 1.15f);
+        public void Shrink() => SetLocalScale(LocalScale / 1.15f);
+
+        /// <summary>Re-applies <see cref="EffectiveScale"/> (phone: card scale; headset: used by the next pose).</summary>
+        public void ApplyScale()
+        {
+            if (Root == null) return;
+            if (Medium == SpatialMedium.PhoneAR) Root.localScale = Vector3.one * EffectiveScale;
+            else transform.localScale = Vector3.one * (Mathf.Max(0.3f, TargetDistance) / 1000f) * EffectiveScale;
+        }
+
+        internal void SetSelected(bool selected)
+        {
+            _selected = selected;
+            if (_rimImage == null) return;
+            Color tint = SpatialStyle.ToneColor(Tone);
+            _rimImage.color = selected ? new Color(tint.r, tint.g, tint.b, 0.95f) : SpatialStyle.Rim;
+            var layout = _rimImage.GetComponent<VerticalLayoutGroup>();
+            if (layout != null)
+            {
+                int r = Mathf.CeilToInt(selected ? (Medium == SpatialMedium.Headset ? 3f : 5f) : (Medium == SpatialMedium.Headset ? SpatialStyle.DmmRim : 2f));
+                layout.padding = new RectOffset(r, r, r, r);
+            }
+        }
+
         /// <summary>Width available to content rows (card width minus rim and padding).</summary>
         protected float ContentWidth => M == null ? WidthUnits : WidthUnits - 2f * (Medium == SpatialMedium.Headset ? SpatialStyle.DmmRim : 2f) - M.Padding * 2f - M.Gap * 0.4f;
 
@@ -169,6 +212,8 @@ namespace Arture.Spatial
             // Card = thin light rim around the slate body (reads as a physical plate, no glow).
             float rim = headset ? SpatialStyle.DmmRim : 2f;
             var rimImage = ArtureUiKit.Panel(Root, SpatialStyle.Rim, M.Radius, "Card");
+            _rimImage = rimImage;
+            rimImage.gameObject.AddComponent<PanelSelectHandler>().Panel = this;
             Card = rimImage.rectTransform;
             var cardLe = rimImage.gameObject.AddComponent<LayoutElement>();
             cardLe.minWidth = cardLe.preferredWidth = width;
@@ -218,6 +263,10 @@ namespace Arture.Spatial
             if (headset) BuildBottomBar();
             else
             {
+                var smaller = ArtureButton.Create(HeaderRow.transform, M, ButtonStyle.Ghost, IconKind.None, "A−", Shrink);
+                SizeTextButton(smaller, M.ButtonHeight * 0.62f);
+                var bigger = ArtureButton.Create(HeaderRow.transform, M, ButtonStyle.Ghost, IconKind.None, "A+", Grow);
+                SizeTextButton(bigger, M.ButtonHeight * 0.62f);
                 var close = ArtureButton.Create(HeaderRow.transform, M, ButtonStyle.Ghost, IconKind.Close, null, Close);
                 SizeIconButton(close, M.ButtonHeight * 0.62f);
                 var drag = HeaderRow.gameObject.AddComponent<PanelDragHandle>();
@@ -248,6 +297,21 @@ namespace Arture.Spatial
 
             _pinButton = ArtureButton.Create(bar.transform, M, ButtonStyle.Secondary, IconKind.Pin, null, TogglePin);
             SizeIconButton(_pinButton, 40f);
+
+            // Size: − / + (hit targets stay >= 40 dmm; the bar sits outside the card so it never covers content).
+            var smaller = ArtureButton.Create(bar.transform, M, ButtonStyle.Secondary, IconKind.None, "−", Shrink);
+            SizeTextButton(smaller, 40f);
+            var bigger = ArtureButton.Create(bar.transform, M, ButtonStyle.Secondary, IconKind.None, "+", Grow);
+            SizeTextButton(bigger, 40f);
+        }
+
+        protected static void SizeTextButton(ArtureButton b, float size)
+        {
+            b.Layout.minWidth = b.Layout.preferredWidth = size * 1.15f;
+            b.Layout.minHeight = b.Layout.preferredHeight = size;
+            var row = b.GetComponent<HorizontalLayoutGroup>();
+            if (row != null) row.padding = new RectOffset(0, 0, 0, 0);
+            if (b.Label != null) { b.Label.fontSize = size * 0.42f; b.Label.characterSpacing = 0f; }
         }
 
         protected static void SizeIconButton(ArtureButton b, float size)
@@ -340,7 +404,8 @@ namespace Arture.Spatial
             {
                 transform.SetPositionAndRotation(Vector3.Lerp(transform.position, position, smoothing), Quaternion.Slerp(transform.rotation, rotation, smoothing));
             }
-            transform.localScale = Vector3.one * (Mathf.Max(0.3f, distance) / 1000f);
+            TargetDistance = distance;
+            transform.localScale = Vector3.one * (Mathf.Max(0.3f, distance) / 1000f) * EffectiveScale;
         }
 
         internal override void PlayIn()
@@ -367,6 +432,18 @@ namespace Arture.Spatial
             // Phone: this component lives under Root; if something destroyed it directly, take the card too.
             if (!Removing && Medium == SpatialMedium.PhoneAR && Root != null && Root.gameObject != gameObject && Application.isPlaying)
                 Destroy(Root.gameObject);
+        }
+    }
+
+    /// <summary>Tap / trigger on a card selects it (focus target for voice controls and resizing).</summary>
+    public sealed class PanelSelectHandler : MonoBehaviour, IPointerClickHandler
+    {
+        public PanelIndicator Panel;
+
+        public void OnPointerClick(PointerEventData e)
+        {
+            if (Panel == null || Panel.Presenter == null) return;
+            Panel.Presenter.Select(Panel.IsSelected ? null : Panel);
         }
     }
 

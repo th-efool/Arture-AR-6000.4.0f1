@@ -17,7 +17,7 @@ namespace Arture.Spatial
     /// idempotent. Everything goes through <see cref="SpatialPresenter"/>; components resolve through the scene's
     /// <see cref="MachineInteraction"/> so the model can use the same identifiers as the Machine_* tools.
     /// </summary>
-    public static class SpatialTools
+    public static partial class SpatialTools
     {
         private static readonly Dictionary<int, PendingWeb> Pending = new Dictionary<int, PendingWeb>();
         private static bool _promptRegistered;
@@ -40,7 +40,7 @@ namespace Arture.Spatial
         /// <summary>Registers the tools and the prompt block. Safe to call repeatedly.</summary>
         public static void Register()
         {
-            foreach (var spec in Specs())
+            foreach (var spec in Specs().Concat(InteractionSpecs()))
             {
                 string name = spec.Value<string>("name");
                 if (AgentToolRegistry.IsRegistered(name)) continue;
@@ -49,12 +49,15 @@ namespace Arture.Spatial
             if (!_promptRegistered)
             {
                 ConvoAIMicPermissionStarter.RegisterInstructionProvider(Instructions);
+                ConvoAIMicPermissionStarter.RegisterInstructionProvider(WorkerPreferenceStore.Instructions);
                 _promptRegistered = true;
             }
         }
 
         private static AgentToolRegistry.ToolHandler HandlerFor(string name)
         {
+            var extra = InteractionHandler(name);
+            if (extra != null) return extra;
             switch (name)
             {
                 case "Spatial_ShowText": return a => Task.FromResult(Safe(() => ShowText(a)));
@@ -90,7 +93,8 @@ namespace Arture.Spatial
 
             var spec = new TextSpec
             {
-                Channel = SpatialChannels.Message,
+                // "stack" keeps earlier notes (several panels at once); otherwise a new note replaces the last one.
+                Channel = a.Value<bool?>("stack") == true ? SpatialChannels.Notes : SpatialChannels.Message,
                 Title = a.Value<string>("title")?.Trim(),
                 Body = text,
                 Tone = SpatialParse.ToneOr(a.Value<string>("type"), Tone.Info),
@@ -140,12 +144,29 @@ namespace Arture.Spatial
                     if (!SpatialParse.TryHand(string.IsNullOrWhiteSpace(variant) ? "press" : variant, out spec.Hand))
                         return Error("Unknown hand variant. Use press, grab, twist, pull or point.");
                     break;
+                case "tag":
+                    spec.Kind = IndicatorKind.Tag;
+                    spec.Channel = SpatialChannels.Marks;
+                    spec.Tone = SpatialParse.ToneOr(a?.Value<string>("type"), Tone.Info);
+                    break;
+                case "link":
+                    spec.Kind = IndicatorKind.Link;
+                    spec.Channel = SpatialChannels.Marks;
+                    spec.LinkStyle = SpatialParse.LinkStyleOr(variant, LinkStyle.Arrow);
+                    spec.Tone = SpatialParse.ToneOr(a?.Value<string>("type"), Tone.Direction);
+                    var to = ResolveAnchor(a?.Value<string>("to"), out _, out string toError);
+                    if (toError != null) return Error(toError);
+                    if (to == null) return Error("a link needs 'to' (the second component)");
+                    spec.To = to;
+                    break;
                 default:
-                    return Error("symbol must be arrow, sign or hand");
+                    return Error("symbol must be arrow, sign, hand, tag or link");
             }
 
             var anchor = ResolveAnchor(a.Value<string>("component"), out string canonical, out string anchorError);
             if (anchorError != null) return Error(anchorError);
+            if ((spec.Kind == IndicatorKind.Tag || spec.Kind == IndicatorKind.Link) && anchor == null)
+                return Error("tags and links need a component");
             spec.Anchor = anchor;
 
             var shown = SpatialPresenter.GetOrCreate().ShowGuidance(spec);
@@ -155,7 +176,8 @@ namespace Arture.Spatial
                 ["ok"] = true,
                 ["id"] = shown.Id,
                 ["symbol"] = spec.Kind.ToString().ToLowerInvariant(),
-                ["variant"] = spec.Kind == IndicatorKind.Arrow ? spec.Arrow.ToString() : spec.Kind == IndicatorKind.Sign ? spec.Sign.ToString() : spec.Hand.ToString(),
+                ["variant"] = spec.Kind == IndicatorKind.Arrow ? spec.Arrow.ToString() : spec.Kind == IndicatorKind.Sign ? spec.Sign.ToString()
+                    : spec.Kind == IndicatorKind.Hand ? spec.Hand.ToString() : spec.Kind == IndicatorKind.Link ? spec.LinkStyle.ToString() : "tag",
                 ["component"] = canonical ?? "",
                 ["audioCue"] = SpatialParse.NeedsAudioCue(shown.Tone)
             };
@@ -330,7 +352,8 @@ namespace Arture.Spatial
             {
                 double now = SpatialPresenter.Now;
                 foreach (var i in presenter.Active.Where(x => x != null).OrderBy(x => x.Id))
-                    items.Add(new JObject
+                {
+                    var o = new JObject
                     {
                         ["id"] = i.Id,
                         ["kind"] = i.Kind.ToString().ToLowerInvariant(),
@@ -338,20 +361,27 @@ namespace Arture.Spatial
                         ["what"] = i.Describe(),
                         ["anchor"] = i.Anchor?.Label ?? "",
                         ["secondsOnScreen"] = Math.Round(now - i.ShownAt, 1),
-                        ["placedByUser"] = i.UserPlaced
-                    });
+                        ["placedByUser"] = i.UserPlaced,
+                        ["selected"] = presenter.Selected == i
+                    };
+                    if (i is TextPanelIndicator text)
+                        o["content"] = string.Join("\n", new[] { text.Title, text.Body, text.Footer }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                    if (i is PanelIndicator panel) o["size"] = Math.Round(panel.LocalScale, 2);
+                    items.Add(o);
+                }
             }
             return new JObject
             {
                 ["ok"] = true,
                 ["medium"] = presenter != null ? presenter.Medium.ToString() : SpatialMediumResolver.Resolve().ToString(),
+                ["global_size"] = Math.Round(WorkerPreferenceStore.Current.panelScale, 2),
                 ["items"] = items
             };
         }
 
         // ================================================================== helpers
 
-        private static SpatialAnchor ResolveAnchor(string component, out string canonical, out string error)
+        internal static SpatialAnchor ResolveAnchor(string component, out string canonical, out string error)
         {
             canonical = null;
             error = null;
@@ -464,18 +494,24 @@ namespace Arture.Spatial
         private static string Instructions()
         {
             return
-                "\n\nSPATIAL INDICATORS (arrows, signs, hands, text, images, web):" +
-                "\nS1. Component questions stay on Machine_ShowAnswer. To show WHERE or HOW to act, add Spatial_ShowSymbol on the exact component: " +
-                "arrow (point, push, pull, lift, lower, slide_left/right, rotate_clockwise/counterclockwise, tighten, loosen), " +
-                "sign (stop, alert, warning, notice, info, ok, no_touch, hot, electrical) or hand (press, grab, twist, pull, point). " +
-                "Use 'direction' (left, right, up, down, toward_me, away) only when it matters, and 'axis' (machine_x/y/z) for valves or wheels that turn about a machine axis." +
-                "\nS2. stop, alert and warning signs play a sound: use them only for real hazards (energised, hot, moving, pressurised)." +
-                "\nS3. Spatial_ShowText is for short notes that are not a single component answer (readings, a checklist, a summary). Keep it under 60 words; give a component to place it beside that part." +
-                "\nS4. Spatial_ShowImage shows pictures: pass a direct image url if you know one, otherwise a short query (searches Wikimedia Commons)." +
-                "\nS5. Spatial_OpenWeb only when the user asks to open, browse, search or watch something (youtube_search for videos). " +
-                "If it returns status awaiting_confirmation, ask the user if you should open that site and call Spatial_Confirm with their answer. " +
-                "Never say a page opened unless the status is opened. Pages open in the device browser." +
-                "\nS6. 'Clear', 'hide' or 'close that' → Spatial_Dismiss (id, channel or all). Use Spatial_List to know what is on screen. Keep at most one text and a couple of symbols visible.";
+                "\n\nSPATIAL INDICATORS — choose what the moment needs, nothing more:" +
+                "\nS1. Pick the visual by the question:" +
+                "\n  - 'what is / what does X do' (one part) → Machine_ShowAnswer." +
+                "\n  - several parts, comparisons, 'which parts…', parts working together → Machine_Highlight (components[], tags) or Spatial_Compose with highlight[]." +
+                "\n  - how parts connect, where flow/power/force goes, 'from X to Y' → link (Spatial_ShowSymbol symbol=link, variant arrow|flow|both|line, component=from, to=to)." +
+                "\n  - how/where to act → arrow (point, push, pull, lift, lower, slide_left/right, rotate_clockwise/counterclockwise, tighten, loosen) or hand (press, grab, twist, pull, point) on the exact part, plus at most one short text." +
+                "\n  - hazards → sign (stop, alert, warning, hot, electrical, no_touch; these play a sound, use only for real hazards); notice/info/ok for status." +
+                "\n  - naming spots without explaining → tag (component, label)." +
+                "\n  - 'show me', unfamiliar shape, what good/bad looks like → Spatial_ShowImage (url, or query for Wikimedia Commons)." +
+                "\n  - 'open/search/watch' → Spatial_OpenWeb (youtube_search for videos)." +
+                "\n  - an answer needing several of these → ONE Spatial_Compose call with highlight[] and items[]." +
+                "\nS2. Text panels: under 60 words each, one idea per panel; use several panels (Compose) only for genuinely separate points. Respect the technician's density and answer-length preferences." +
+                "\nS3. Voice control of what is on screen: Spatial_Control (media: play, pause, forward/back seconds, speed, zoom, next…; web: open, search, back, forward, reload). " +
+                "'This/that' means the selected panel (Spatial_Select focuses one). Spatial_Resize for bigger/smaller (global=true for everything, saved for this worker)." +
+                "\nS4. Questions about what is on screen ('what does that card say', 'which video is this') → Spatial_List (it returns every indicator's content and state). " +
+                "Questions about the real world in view → capture_pov_snapshot." +
+                "\nS5. Spatial_OpenWeb: if status is awaiting_confirmation, ask whether to open that site and call Spatial_Confirm with the answer. Never claim a page opened unless status is opened." +
+                "\nS6. 'Clear', 'hide', 'close that' → Spatial_Dismiss (id, channel or all). 'Remember I like…' / 'always…' → Preferences_Set.";
         }
 
         private static IEnumerable<JObject> Specs()
@@ -496,12 +532,14 @@ namespace Arture.Spatial
             };
 
             yield return Fn("Spatial_ShowSymbol",
-                "Show a 3D arrow, hazard sign or coach hand on a machine component (or in front of the user). Use it to show where or how to act. Returns ok and id.",
+                "Show a 3D arrow, hazard sign, coach hand, name tag, or a link line between two components. Use it to show where or how to act, or how parts relate. Returns ok and id.",
                 new JObject
                 {
-                    ["symbol"] = Enum("Kind of symbol.", "arrow", "sign", "hand"),
-                    ["variant"] = Str("arrow: point|push|pull|lift|lower|slide_left|slide_right|rotate_clockwise|rotate_counterclockwise|tighten|loosen. sign: stop|alert|warning|notice|info|ok|no_touch|hot|electrical. hand: press|grab|twist|pull|point."),
-                    ["component"] = Str("Exact identifier from Machine_GetComponents, or 'machine'. Omit to show it in front of the user."),
+                    ["symbol"] = Enum("Kind of symbol.", "arrow", "sign", "hand", "tag", "link"),
+                    ["variant"] = Str("arrow: point|push|pull|lift|lower|slide_left|slide_right|rotate_clockwise|rotate_counterclockwise|tighten|loosen. sign: stop|alert|warning|notice|info|ok|no_touch|hot|electrical. hand: press|grab|twist|pull|point. link: arrow|flow|both|line. tag: (none)."),
+                    ["component"] = Str("Exact identifier from Machine_GetComponents, or 'machine' (for a link: the FROM part). Omit (arrows/signs/hands only) to show it in front of the user."),
+                    ["to"] = Str("Links only: the TO component."),
+                    ["type"] = Enum("Optional colour tone for tags/links.", "info", "notice", "success", "warning", "alert", "direction"),
                     ["direction"] = Enum("Optional viewer-relative direction for straight arrows.", "left", "right", "up", "down", "toward_me", "away"),
                     ["axis"] = Enum("Optional rotation axis for rotate/tighten/loosen arrows. Default: facing the user.", "view", "machine_x", "machine_y", "machine_z"),
                     ["label"] = Str("Optional 1–4 word label under the symbol."),
@@ -517,7 +555,8 @@ namespace Arture.Spatial
                     ["type"] = Enum("Tone of the panel.", "info", "notice", "success", "warning", "alert", "direction"),
                     ["component"] = Str("Optional exact component identifier to place it beside."),
                     ["placement"] = Enum("Optional placement.", "auto", "near_target", "reading", "side"),
-                    ["keep"] = new JObject { ["type"] = "boolean", ["description"] = "true = stays until dismissed (e.g. a checklist). Default: clears when the user speaks again." }
+                    ["keep"] = new JObject { ["type"] = "boolean", ["description"] = "true = stays until dismissed (e.g. a checklist). Default: clears when the user speaks again." },
+                    ["stack"] = new JObject { ["type"] = "boolean", ["description"] = "true = keep earlier notes on screen (several panels); default replaces the last note." }
                 }, "text");
 
             yield return Fn("Spatial_ShowImage",
@@ -558,7 +597,7 @@ namespace Arture.Spatial
                     ["all"] = new JObject { ["type"] = "boolean" }
                 });
 
-            yield return Fn("Spatial_List", "List what is on screen now (ids, kinds, anchors).", new JObject());
+            yield return Fn("Spatial_List", "List what is on screen now: every indicator's id, kind, content (card text, image captions, page address, video position) and which one is selected.", new JObject());
         }
     }
 }

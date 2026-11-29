@@ -17,6 +17,15 @@ namespace Arture.Spatial
         void Close(WebPanelIndicator panel);
     }
 
+    /// <summary>Optional: providers that host the page themselves can navigate natively.</summary>
+    public interface IWebNavigation
+    {
+        bool GoBack(WebPanelIndicator panel);
+        bool GoForward(WebPanelIndicator panel);
+        bool Reload(WebPanelIndicator panel);
+        bool Scroll(WebPanelIndicator panel, float pages);
+    }
+
     /// <summary>Opens pages in the platform browser. Works on every target with no plugin; the app keeps running.</summary>
     public sealed class ExternalBrowserProvider : IWebSurfaceProvider
     {

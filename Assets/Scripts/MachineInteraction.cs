@@ -50,6 +50,7 @@ public class MachineInteraction : MonoBehaviour
     private MachineProfile profile;
     private TextPanelIndicator activeCard;
     private Indicator activeSymbol;
+    private readonly List<Indicator> activeTags = new List<Indicator>();
     private string selectedLabel;
     private GameObject selectedObject;
     private Renderer[] selectedRenderers;
@@ -456,6 +457,108 @@ public class MachineInteraction : MonoBehaviour
             response["error"] = highlightError ?? uiError ?? "Both component highlighting and answer UI failed.";
 
         return response;
+    }
+
+    /// <summary>Tags currently shown by <see cref="Machine_Highlight"/>.</summary>
+    public IReadOnlyList<Indicator> ActiveTags => activeTags;
+
+    /// <summary>
+    /// Highlights several components at once (comparisons, "which parts carry the load", a step that touches more than
+    /// one part). Optional title/answer → one card for the group; tags (default on for 2+ parts) name each part.
+    /// </summary>
+    [Preserve]
+    public JObject Machine_Highlight(JObject args)
+    {
+        if (!isActiveAndEnabled)
+            return Error("Machine interaction is disabled.");
+        if (profile == null)
+            profile = GetComponent<MachineProfile>();
+        if (profile == null || !Enum.IsDefined(typeof(MachineType), profile.MachineType))
+            return Error("A valid MachineProfile is required.");
+
+        var requested = new List<string>();
+        if (args?["components"] is JArray arr)
+            foreach (var t in arr) { string s = t?.ToString().Trim(); if (!string.IsNullOrEmpty(s) && !requested.Contains(s)) requested.Add(s); }
+        string single = args?.Value<string>("component")?.Trim();
+        if (!string.IsNullOrEmpty(single) && !requested.Contains(single)) requested.Add(single);
+        if (requested.Count == 0)
+            return Error("components is required (exact identifiers from Machine_GetComponents).");
+
+        Type enumType;
+        try { enumType = MachineDefinitions.GetComponentEnumType(profile.MachineType); }
+        catch (Exception ex) { return Error($"Could not resolve this machine's components: {ex.Message}"); }
+
+        var resolved = new List<(string name, GameObject go)>();
+        var unknown = new JArray();
+        foreach (string name in requested)
+        {
+            MachineComponent comp = FindMatchingComponent(name, enumType, out string canonical);
+            if (comp?.GameObjectRef != null && comp.GameObjectRef.activeInHierarchy && !resolved.Exists(r => r.name == canonical))
+                resolved.Add((canonical, comp.GameObjectRef));
+            else if (comp == null) unknown.Add(name);
+        }
+        if (resolved.Count == 0)
+            return new JObject { ["ok"] = false, ["error"] = "None of the components could be found. Call Machine_GetComponents and use exact identifiers.", ["unknown"] = unknown };
+
+        ClearVisuals();
+        selectedObject = resolved[0].go;
+        var renderers = new List<Renderer>();
+        foreach (var r in resolved)
+            foreach (var rr in ResolveComponentRenderers(r.go))
+                if (!renderers.Contains(rr)) renderers.Add(rr);
+        selectedRenderers = renderers.ToArray();
+        string highlightError = null;
+        bool highlighted = selectedRenderers.Length > 0 && ApplySelectionAndRevealEffect(out highlightError);
+        selectedLabel = string.Join(", ", resolved.ConvertAll(r => r.name));
+
+        string title = args?.Value<string>("title")?.Trim();
+        string answer = args?.Value<string>("answer")?.Trim();
+        bool uiDisplayed = false;
+        if (showCards && (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(answer)))
+        {
+            SplitCitations(answer, out string body, out string citations);
+            if (string.IsNullOrEmpty(title))
+                title = resolved.Count <= 3 ? string.Join(" · ", resolved.ConvertAll(r => FormatDisplayName(r.name))) : $"{resolved.Count} parts";
+            activeCard = ShowCard(title, body, citations, Tone.Info, resolved.Count > 1 ? $"{resolved.Count} parts" : null);
+            uiDisplayed = activeCard != null;
+        }
+
+        bool tags = args?.Value<bool?>("tags") ?? resolved.Count > 1;
+        var labels = args?["labels"] as JArray;
+        int tagCount = 0;
+        if (tags && showCards)
+        {
+            var presenter = SpatialPresenter.GetOrCreate(gameObject.scene);
+            for (int i = 0; i < resolved.Count; i++)
+            {
+                var (name, go) = resolved[i];
+                Renderer[] own = ResolveComponentRenderers(go);
+                string label = labels != null && i < labels.Count && !string.IsNullOrWhiteSpace(labels[i]?.ToString()) ? labels[i].ToString() : FormatDisplayName(name);
+                var tag = presenter.ShowGuidance(new SymbolSpec
+                {
+                    Channel = SpatialChannels.AnswerTags,
+                    Kind = IndicatorKind.Tag,
+                    Label = label,
+                    Tone = Tone.Info,
+                    Anchor = new BoundsAnchor(() => EncapsulateRenderers(own) ?? (go != null ? new Bounds(go.transform.position, Vector3.one * 0.05f) : (Bounds?)null), go.transform, name, GetMachineBounds),
+                    Lifetime = LifetimeMode.Pinned
+                });
+                if (tag != null) { activeTags.Add(tag); tagCount++; }
+            }
+        }
+
+        lastAnswerShownUnscaledTime = Time.unscaledTime;
+        var result = new JObject
+        {
+            ["ok"] = highlighted || uiDisplayed || tagCount > 0,
+            ["highlighted"] = highlighted,
+            ["components"] = new JArray(resolved.ConvertAll(r => r.name)),
+            ["uiDisplayed"] = uiDisplayed,
+            ["tags"] = tagCount
+        };
+        if (unknown.Count > 0) result["unknown"] = unknown;
+        if (!string.IsNullOrEmpty(highlightError)) result["highlightError"] = highlightError;
+        return result;
     }
 
     // Shows a typed, consistently styled message. An optional component anchors the card
@@ -1278,6 +1381,13 @@ public class MachineInteraction : MonoBehaviour
             if (presenter != null) presenter.Dismiss(symbol);
             else DestroyRuntimeObject(symbol.gameObject);
         }
+        foreach (var tag in activeTags.ToArray())
+        {
+            if (tag == null) continue;
+            if (presenter != null) presenter.Dismiss(tag);
+            else DestroyRuntimeObject(tag.gameObject);
+        }
+        activeTags.Clear();
     }
 
     /// <summary>Splits the relay's "Retrieved references:" block off the answer so it shows as the card footer.</summary>

@@ -26,7 +26,7 @@ AI tools (Spatial_*, Machine_ShowAnswer/ShowMessage)   ProcedureController (pinn
 ```
 
 - **Anchors** (`SpatialAnchor.cs`): `BoundsAnchor(provider, owner, label, context)`, `TransformAnchor`, `PointAnchor`. `context` = whole machine bounds; panels avoid it. Dead anchor → indicator stays where it is.
-- **Channels** (`IndicatorLedger.cs`): `answer`/`tour`/`procedure` Pinned (MachineInteraction owns their lifecycle), `message` replace + UntilSpeech 20 s, `guidance` stack 3 / 25 s, `media`/`web` stack 2 until dismissed, `confirm` 30 s. Budgets: 3 panels, 3 symbols, 2 media/web; pinned is never evicted.
+- **Channels** (`IndicatorLedger.cs`): `answer`/`tour`/`procedure` Pinned (MachineInteraction owns their lifecycle), `answer.tags` stack 12 pinned, `message` replace + UntilSpeech 20 s, `notes` stack 3 UntilSpeech, `guidance` stack 4 / 25 s, `marks` (tags, links) stack 10 / 30 s, `media`/`web` stack 2 until dismissed, `confirm` 30 s. Budgets: 4 panels, 4 symbols, 2 media/web, 10 marks; pinned is never evicted.
 - **MachineInteraction**: highlight logic unchanged. `ShowCard` → `presenter.ShowText` on channel `answer` (Pinned, NearTarget, anchor = selection bounds + machine context). `point_arrow`/`turn_arrow` messages also show a 3D arrow (`ActiveSymbol`, channel `answer.symbol`). Closing the card (X / close dot) = `ClearAnswer` (a pinned step comes back). `ShowCards=false` = highlight only (`uiDisplayed=false`). Relay citations ("Retrieved references:") become the card footer. Public: `ActiveCard`, `ActiveSymbol`, `CreateComponentAnchor(name, out canonical)`, `CreateMachineAnchor()`, `GetMachineBounds()`.
 
 ## 2. Files
@@ -45,10 +45,13 @@ AI tools (Spatial_*, Machine_ShowAnswer/ShowMessage)   ProcedureController (pinn
 | `Runtime/LeaderLine.cs` | Leader line + dot (world or screen) and `OffscreenCue`. |
 | `Runtime/SpatialTools.cs` | Spatial_* tools + prompt rules S1–S6, Wikimedia Commons image search. |
 | `Editor/ArtureQuestSetup.cs` | Install Quest packages, enable Meta OpenXR features, switch Android Quest ↔ Phone. |
-| `Editor/ArtureBuild.cs` | `BuildPhone` / `BuildQuest` → `Builds/Android/*.apk`. |
+| `Editor/ArtureBuild.cs` | `BuildPhone` / `BuildQuest` → `Builds/Android/*.apk`. If Unity's embedded SDK lacks cmdline-tools it switches to `ANDROID_HOME`/`%LOCALAPPDATA%\Android\Sdk`, and uses the newest `ndk/27.*` there when the install has no embedded NDK (this machine: cmdline-tools 16.0, NDK 27.2.12479018 and CMake 3.22.1 were added to the user SDK). |
+| `Runtime/Symbols/LinkIndicator.cs` | Arched tube between two anchors, arrowheads / flow beads, label at the top. |
+| `Runtime/SpatialTools.Interaction.cs` | Compose, Control, Select, Resize, Preferences tools. |
+| `Core/WorkerPreferences.cs`, `Runtime/WorkerPreferenceStore.cs` | Per-worker preferences model (tested) and persistence. |
 | `Editor/SpatialSnapshotHarness.cs` | Renders 7 review PNGs (phone + headset) through the real tool paths. |
 | `Editor/SpatialDemoMenu.cs` | Play-mode menu that triggers each indicator. |
-| `Tests/Editor/SpatialCoreTests.cs` | 26 tests: ledger, parsers, web policy. |
+| `Tests/Editor/SpatialCoreTests.cs` | 33 tests: ledger (incl. marks/tag budgets), parsers, link styles, preferences, web policy. |
 
 ## 3. Placement rules
 
@@ -72,6 +75,24 @@ Slate `rgba(18,21,26,0.90)` + 1.4 dmm light rim, tone colour only on the chip pi
 | `Spatial_OpenWeb(url | search | youtube_search, title?, reason?)` | Allow-listed hosts open; others → confirm card, `status: awaiting_confirmation`. |
 | `Spatial_Confirm(confirmation_id, accept)` | Voice answer to the card. |
 | `Spatial_Dismiss(id | channel | all)` / `Spatial_List()` | `all` also clears the machine card. |
+
+### 5.1 Composition, control, selection, preferences
+
+| Tool | Notes |
+| :--- | :--- |
+| `Machine_Highlight(components[], title?, answer?, labels[]?, tags?)` | `MachineInteraction`: several parts highlighted together, one group card, a **tag** per part (channel `answer.tags`, pinned, cleared with the answer). |
+| `Spatial_ShowSymbol` symbol `tag` / `link` | Tag = dot + name pill on a part. Link = arched 3D tube `component → to`, variant `arrow`/`flow` (moving beads)/`both`/`line`, label at the arch top (`LinkIndicator`). Channel `marks` (stack 10). |
+| `Spatial_Compose(highlight[], title?, answer?, labels[]?, items[], keep_existing?)` | Whole answer scene in one call; clears notes/messages/guidance/marks first. Item types: text (stacked on channel `notes`), arrow/sign/hand/tag/link, image, web. |
+| `Spatial_Control(action, target?, value?, text?)` | Media: play/pause/forward/back/seek/restart/speed/faster/slower/zoom_in/zoom_out/zoom/zoom_reset/pan_*/next/previous/show/mute/unmute/close. Web: open/search/youtube/back/forward/reload/scroll_*/close. Target: id, `media`, `web`, else the selected panel, else the newest fitting one. |
+| `Spatial_Select(target \| clear)` | Focus: accent rim on the card; "this/that" commands act on it. Tapping a card (touch or ray) toggles selection too. |
+| `Spatial_Resize(target, size \| scale, global?)` | Per-indicator size (panels 0.6–1.8, symbols 0.5–2.5); `global`/`all` = the worker's `panel_scale` preference (saved). |
+| `Preferences_Get()` / `Preferences_Set(panel_scale, response_style, density, panel_side, auto_show_media, media_speed, language)` | Per-worker, persisted. The prompt block `TECHNICIAN PREFERENCES` steers answer length and how many indicators to use. |
+
+- **UI parity.** Headset bottom bar: close · grab · pin · − · +. Phone header: A− · A+ · ×, drag the header to move. Media row: prev · −10s · play · +10s · speed (cycles 0.5–2×) · counter · zoom − / + · next (video vs image buttons swap); drag a zoomed image to pan. Web row: back · forward · reload/open again. Everything voice can do has a button and vice versa (except web scroll, which needs an in-app webview).
+- **Web history.** `WebPanelIndicator` keeps its own history, so back/forward/reload work with the external browser too (they reopen that page there). An embedding provider implementing `IWebNavigation` gets native back/forward/reload/scroll.
+- **Preferences** (`Core/WorkerPreferences.cs`, `Runtime/WorkerPreferenceStore.cs`): `persistentDataPath/worker_prefs.json`, keyed by `OpenAIConfig.workerPhone` → relay `WorkerName` → `workerName` → `default`; atomic write; values clamped on load. `Changed` → presenter re-scales everything, session instructions refresh. A website channel can later write the same JSON fields.
+- **Asking about the screen / the world.** `Spatial_List` returns each indicator's content (card text, media state, page URL, selection). Real-world questions use the existing `capture_pov_snapshot` (Memory/04, rule P6); snapshots never contain our UI.
+- **Smart composition** lives in the prompt (rules S1–S6 in `SpatialTools.Instructions`): question type → visual (single part → ShowAnswer; several → Highlight; relation/flow → link; action → arrow/hand + one note; hazard → sign; "show me" → image; mixed → one Compose call), bounded by the worker's density preference.
 
 ## 6. Invariants
 1. Only the presenter creates/destroys indicators; everything else holds ids/components and calls `Dismiss`.

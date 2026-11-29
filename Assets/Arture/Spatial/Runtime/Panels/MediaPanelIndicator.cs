@@ -9,6 +9,20 @@ using UnityEngine.Video;
 
 namespace Arture.Spatial
 {
+    /// <summary>Drag on a zoomed image to pan it (touch on phones, ray/poke drag in the headset).</summary>
+    public sealed class MediaPanHandler : MonoBehaviour, UnityEngine.EventSystems.IDragHandler
+    {
+        public MediaPanelIndicator Media;
+
+        public void OnDrag(UnityEngine.EventSystems.PointerEventData e)
+        {
+            if (Media == null) return;
+            var canvas = GetComponentInParent<Canvas>();
+            float k = canvas != null && canvas.renderMode != RenderMode.WorldSpace ? canvas.scaleFactor : 1f;
+            Media.Pan(e.delta / Mathf.Max(0.01f, k));
+        }
+    }
+
     public sealed class MediaItem
     {
         public string Url;
@@ -36,7 +50,12 @@ namespace Arture.Spatial
         private RawImage _image;
         private AspectRatioFitter _aspect;
         private TextMeshProUGUI _status, _credit, _counter, _caption;
-        private ArtureButton _prev, _next, _play;
+        private ArtureButton _prev, _next, _play, _back10, _fwd10, _speed, _zoomIn, _zoomOut;
+        private RectTransform _holder;
+        private float _zoom = 1f;
+        private Vector2 _pan;
+        private float _speedValue = 1f;
+        private static readonly float[] SpeedSteps = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f };
         private RenderTexture _videoTarget;
         private VideoPlayer _video;
         private readonly Dictionary<int, Texture2D> _textures = new Dictionary<int, Texture2D>();
@@ -71,6 +90,8 @@ namespace Arture.Spatial
 
             var holder = ArtureUiKit.Rect(frame.transform, "Holder");
             ArtureUiKit.Stretch(holder);
+            _holder = holder;
+            frame.gameObject.AddComponent<MediaPanHandler>().Media = this;
             _image = holder.gameObject.AddComponent<RawImage>();
             _image.color = new Color(1f, 1f, 1f, 0f);
             _image.raycastTarget = false;
@@ -82,15 +103,27 @@ namespace Arture.Spatial
 
             _credit = ArtureUiKit.Label(Content, string.Empty, M.Caption, SpatialStyle.TextMuted);
 
-            var nav = ArtureUiKit.Row(Content, "Nav", M.Gap * 0.6f, TextAnchor.MiddleCenter);
+            var nav = ArtureUiKit.Row(Content, "Nav", M.Gap * 0.5f, TextAnchor.MiddleCenter);
+            float bh = M.ButtonHeight * 0.8f;
             _prev = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.ChevronLeft, null, () => Show(_index - 1));
-            SizeIconButton(_prev, M.ButtonHeight * 0.8f);
+            SizeIconButton(_prev, bh);
+            _back10 = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.None, "−10s", () => Seek(-10));
+            SizeTextButton(_back10, bh);
+            _play = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.Play, null, TogglePlay);
+            SizeIconButton(_play, bh);
+            _fwd10 = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.None, "+10s", () => Seek(10));
+            SizeTextButton(_fwd10, bh);
+            _speed = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.None, "1×", CycleSpeed);
+            SizeTextButton(_speed, bh);
             _counter = ArtureUiKit.Label(nav.transform, string.Empty, M.Small, SpatialStyle.TextSecondary, FontStyles.Normal, TextAlignmentOptions.Center);
             ArtureUiKit.Flex(_counter);
-            _play = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.Play, null, TogglePlay);
-            SizeIconButton(_play, M.ButtonHeight * 0.8f);
+            _zoomOut = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.None, "−", () => SetZoom(_zoom / 1.4f));
+            SizeTextButton(_zoomOut, bh);
+            _zoomIn = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.None, "+", () => SetZoom(_zoom * 1.4f));
+            SizeTextButton(_zoomIn, bh);
             _next = ArtureButton.Create(nav.transform, M, ButtonStyle.Secondary, IconKind.ChevronRight, null, () => Show(_index + 1));
-            SizeIconButton(_next, M.ButtonHeight * 0.8f);
+            SizeIconButton(_next, bh);
+            _speedValue = Mathf.Clamp(WorkerPreferenceStore.Current.mediaSpeed, 0.5f, 2f);
 
             SpatialStyle.ForceLayout(Root);
             Show(0);
@@ -111,6 +144,7 @@ namespace Arture.Spatial
             var item = _spec.Items[_index];
             _credit.text = string.IsNullOrWhiteSpace(item.Credit) ? HostOf(item.Url) : item.Credit;
             StopVideo();
+            SetZoom(1f);
             UpdateNav();
 
             if (IsVideo(item.Url)) { StartVideo(item.Url); return; }
@@ -206,6 +240,7 @@ namespace Arture.Spatial
                     }
                     vp.targetTexture = _videoTarget;
                     Display(_videoTarget);
+                    if (vp.canSetPlaybackSpeed) vp.playbackSpeed = _speedValue;
                     vp.Play();
                     _play.Set(IconKind.Stop, null);
                 };
@@ -238,9 +273,99 @@ namespace Arture.Spatial
             if (_prev != null) _prev.gameObject.SetActive(many);
             if (_next != null) _next.gameObject.SetActive(many);
             if (_counter != null) _counter.text = many ? $"{_index + 1} / {n}" : string.Empty;
-            bool video = n > 0 && IsVideo(_spec.Items[_index].Url);
-            if (_play != null) _play.gameObject.SetActive(video);
+            bool video = IsVideoShowing;
+            foreach (var b in new[] { _play, _back10, _fwd10, _speed }) if (b != null) b.gameObject.SetActive(video);
+            foreach (var b in new[] { _zoomIn, _zoomOut }) if (b != null) b.gameObject.SetActive(!video);
+            if (_speed != null) _speed.Set(IconKind.None, FormatSpeed(_speedValue));
         }
+
+        public bool IsVideoShowing => _spec != null && _spec.Items.Count > 0 && IsVideo(_spec.Items[_index].Url);
+
+        // ------------------------------------------------------------------ control (voice + buttons)
+
+        public float Zoom => _zoom;
+        public float Speed => _speedValue;
+
+        public void SetZoom(float zoom)
+        {
+            _zoom = Mathf.Clamp(zoom, 1f, 5f);
+            if (_zoom <= 1.001f) _pan = Vector2.zero;
+            ApplyZoom();
+        }
+
+        /// <summary>Pans the zoomed image (drag on the frame or "move left/right/up/down").</summary>
+        public void Pan(Vector2 delta)
+        {
+            if (_holder == null || _zoom <= 1.001f) return;
+            var frame = (RectTransform)_holder.parent;
+            Vector2 limit = frame.rect.size * (_zoom - 1f) * 0.5f;
+            _pan = new Vector2(Mathf.Clamp(_pan.x + delta.x, -limit.x, limit.x), Mathf.Clamp(_pan.y + delta.y, -limit.y, limit.y));
+            ApplyZoom();
+        }
+
+        private void ApplyZoom()
+        {
+            if (_holder == null) return;
+            _holder.localScale = Vector3.one * _zoom;
+            _holder.anchoredPosition = _pan;
+        }
+
+        public void Play()
+        {
+            if (_video == null || string.IsNullOrEmpty(_video.url)) return;
+            _video.playbackSpeed = _speedValue;
+            _video.Play();
+            _play?.Set(IconKind.Stop, null);
+        }
+
+        public void Pause()
+        {
+            if (_video == null) return;
+            _video.Pause();
+            _play?.Set(IconKind.Play, null);
+        }
+
+        public void Seek(double seconds)
+        {
+            if (_video == null || !_video.isPrepared) return;
+            double len = _video.length > 0 ? _video.length : double.MaxValue;
+            _video.time = System.Math.Max(0, System.Math.Min(len - 0.1, _video.time + seconds));
+        }
+
+        public void SeekTo(double seconds)
+        {
+            if (_video == null || !_video.isPrepared) return;
+            double len = _video.length > 0 ? _video.length : double.MaxValue;
+            _video.time = System.Math.Max(0, System.Math.Min(len - 0.1, seconds));
+        }
+
+        public void SetSpeed(float speed)
+        {
+            _speedValue = Mathf.Clamp(speed, 0.5f, 2f);
+            if (_video != null && _video.canSetPlaybackSpeed) _video.playbackSpeed = _speedValue;
+            _speed?.Set(IconKind.None, FormatSpeed(_speedValue));
+        }
+
+        private void CycleSpeed()
+        {
+            int i = System.Array.FindIndex(SpeedSteps, s => s > _speedValue + 0.01f);
+            SetSpeed(i < 0 ? SpeedSteps[0] : SpeedSteps[i]);
+        }
+
+        public void SetMuted(bool muted)
+        {
+            if (_video == null) return;
+            for (ushort t = 0; t < _video.audioTrackCount; t++) _video.SetDirectAudioMute(t, muted);
+        }
+
+        /// <summary>Video position text for Spatial_List / control replies.</summary>
+        public string PlaybackState()
+        {
+            if (!IsVideoShowing || _video == null) return $"image {_index + 1}/{Count}, zoom {_zoom:0.#}x";
+            return $"video {(_video.isPlaying ? "playing" : "paused")} at {_video.time:0}s of {_video.length:0}s, speed {_speedValue:0.##}x";
+        }
+
+        private static string FormatSpeed(float s) => s.ToString(Mathf.Approximately(s, Mathf.Round(s)) ? "0" : "0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";
 
         private static string HostOf(string url)
         {
@@ -250,7 +375,7 @@ namespace Arture.Spatial
         public override string Describe()
         {
             string what = _spec != null && !string.IsNullOrWhiteSpace(_spec.Caption) ? _spec.Caption : "images";
-            return $"media \"{what}\" ({Count} item{(Count == 1 ? "" : "s")}, showing {_index + 1})";
+            return $"media \"{what}\" ({Count} item{(Count == 1 ? "" : "s")}; {PlaybackState()})";
         }
 
         protected override void OnDestroy()

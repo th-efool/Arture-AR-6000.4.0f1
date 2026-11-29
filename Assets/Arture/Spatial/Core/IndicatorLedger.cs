@@ -32,7 +32,10 @@ namespace Arture.Spatial
             [SpatialChannels.Tour] = new ChannelPolicy { Mode = ChannelMode.Replace, Lifetime = LifetimeMode.Pinned, Priority = 60 },
             [SpatialChannels.Procedure] = new ChannelPolicy { Mode = ChannelMode.Replace, Lifetime = LifetimeMode.Pinned, Priority = 70 },
             [SpatialChannels.Message] = new ChannelPolicy { Mode = ChannelMode.Replace, Lifetime = LifetimeMode.UntilSpeech, DefaultSeconds = 20, Priority = 50 },
-            [SpatialChannels.Guidance] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 3, Lifetime = LifetimeMode.Transient, DefaultSeconds = 25, Priority = 55 },
+            [SpatialChannels.Guidance] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 4, Lifetime = LifetimeMode.Transient, DefaultSeconds = 25, Priority = 55 },
+            [SpatialChannels.AnswerTags] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 12, Lifetime = LifetimeMode.Pinned, Priority = 58 },
+            [SpatialChannels.Marks] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 10, Lifetime = LifetimeMode.Transient, DefaultSeconds = 30, Priority = 52 },
+            [SpatialChannels.Notes] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 3, Lifetime = LifetimeMode.UntilSpeech, DefaultSeconds = 30, Priority = 50 },
             [SpatialChannels.Media] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 2, Lifetime = LifetimeMode.UntilDismissed, Priority = 40 },
             [SpatialChannels.Web] = new ChannelPolicy { Mode = ChannelMode.Stack, MaxCount = 2, Lifetime = LifetimeMode.UntilDismissed, Priority = 40 },
             [SpatialChannels.Confirm] = new ChannelPolicy { Mode = ChannelMode.Replace, Lifetime = LifetimeMode.Transient, DefaultSeconds = 30, Priority = 80 }
@@ -45,9 +48,10 @@ namespace Arture.Spatial
     /// <summary>Visible-at-once budget per kind group. Pinned entries are never evicted by the budget.</summary>
     public static class IndicatorBudget
     {
-        public const int Panels = 3;   // text + confirm
-        public const int Symbols = 3;  // arrows, signs, hands
+        public const int Panels = 4;   // text + confirm
+        public const int Symbols = 4;  // arrows, signs, hands
         public const int Surfaces = 2; // media + web
+        public const int Marks = 10;   // tags + links (small, many are normal when comparing parts)
 
         public static int Group(IndicatorKind kind)
         {
@@ -55,11 +59,12 @@ namespace Arture.Spatial
             {
                 case IndicatorKind.Text: case IndicatorKind.Confirm: return 0;
                 case IndicatorKind.Media: case IndicatorKind.Web: return 2;
+                case IndicatorKind.Tag: case IndicatorKind.Link: return 3;
                 default: return 1;
             }
         }
 
-        public static int Limit(int group) => group == 0 ? Panels : group == 1 ? Symbols : Surfaces;
+        public static int Limit(int group) => group == 0 ? Panels : group == 1 ? Symbols : group == 2 ? Surfaces : Marks;
     }
 
     public sealed class LedgerEntry

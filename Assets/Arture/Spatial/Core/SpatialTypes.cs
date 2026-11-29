@@ -4,7 +4,10 @@ using System.Collections.Generic;
 namespace Arture.Spatial
 {
     /// <summary>What an indicator is. Panels carry 2D content; symbols are 3D meshes on or near a target.</summary>
-    public enum IndicatorKind { Text, Media, Web, Confirm, Arrow, Sign, Hand }
+    public enum IndicatorKind { Text, Media, Web, Confirm, Arrow, Sign, Hand, Tag, Link }
+
+    /// <summary>How a link between two targets is drawn.</summary>
+    public enum LinkStyle { Line, Arrow, Flow, Both }
 
     /// <summary>How long an indicator lives when nobody dismisses it.</summary>
     public enum LifetimeMode
@@ -49,6 +52,9 @@ namespace Arture.Spatial
         public const string Answer = "answer";       // Machine_ShowAnswer card (owned by MachineInteraction)
         public const string Message = "message";     // Machine_ShowMessage card + Spatial_ShowText
         public const string Guidance = "guidance";   // arrows, signs, hands
+        public const string Marks = "marks";         // tags on parts, links between parts
+        public const string AnswerTags = "answer.tags"; // tags owned by Machine_Highlight (pinned, cleared with the answer)
+        public const string Notes = "notes";         // several text panels at once (Spatial_Compose)
         public const string Procedure = "procedure"; // pinned step card
         public const string Tour = "tour";
         public const string Media = "media";
@@ -126,6 +132,18 @@ namespace Arture.Spatial
         };
 
         public static bool TryHand(string value, out HandVariant v) => HandAliases.TryGetValue(Normalize(value), out v);
+
+        public static LinkStyle LinkStyleOr(string value, LinkStyle fallback)
+        {
+            switch (Normalize(value))
+            {
+                case "line": case "connection": case "relation": return LinkStyle.Line;
+                case "arrow": case "direction": case "to": return LinkStyle.Arrow;
+                case "flow": case "fluid": case "power": case "signal": return LinkStyle.Flow;
+                case "both": case "bidirectional": case "twoway": case "compare": return LinkStyle.Both;
+                default: return fallback;
+            }
+        }
 
         /// <summary>The tone a sign implies (drives colour and whether an audio cue plays).</summary>
         public static Tone ToneOf(SignVariant sign)

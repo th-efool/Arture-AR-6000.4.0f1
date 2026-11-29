@@ -163,6 +163,7 @@ namespace Arture.Spatial
 
             _solver = new SpatialLayoutSolver(this);
             PovCaptureService.CaptureVisibilityChanged += OnCaptureVisibility;
+            WorkerPreferenceStore.Changed += ApplyGlobalScale;
             BindConversation();
         }
 
@@ -174,6 +175,7 @@ namespace Arture.Spatial
         private void OnDestroy()
         {
             PovCaptureService.CaptureVisibilityChanged -= OnCaptureVisibility;
+            WorkerPreferenceStore.Changed -= ApplyGlobalScale;
             if (_conversation != null) _conversation.onUserSpeaking.RemoveListener(OnUserSpeaking);
             foreach (var cue in _cues.Values) cue.Dispose();
             _cues.Clear();
@@ -204,8 +206,58 @@ namespace Arture.Spatial
         public WebPanelIndicator ShowWeb(WebSpec spec) =>
             Create<WebPanelIndicator>(spec, IndicatorKind.Web, i => i.Configure(spec), spec.Uri?.Host);
 
-        /// <summary>Arrows, signs and hands through one call.</summary>
-        public Indicator ShowGuidance(SymbolSpec spec) => spec.Kind == IndicatorKind.Hand ? ShowHand(spec) : (Indicator)ShowSymbol(spec);
+        public LinkIndicator ShowLink(SymbolSpec spec) =>
+            Create<LinkIndicator>(spec, IndicatorKind.Link, i => i.Configure(spec), spec.Describe());
+
+        /// <summary>Arrows, signs, hands, tags and links through one call.</summary>
+        public Indicator ShowGuidance(SymbolSpec spec)
+        {
+            Indicator shown = spec.Kind == IndicatorKind.Hand ? ShowHand(spec)
+                : spec.Kind == IndicatorKind.Link ? ShowLink(spec)
+                : (Indicator)ShowSymbol(spec);
+            if (shown is SymbolIndicator s) s.UserScale = GlobalScale;
+            return shown;
+        }
+
+        // ------------------------------------------------------------------ selection, size, preferences
+
+        /// <summary>The panel/indicator the user (tap, pointer) or the AI (Spatial_Select) focused. Voice controls default to it.</summary>
+        public Indicator Selected { get; private set; }
+
+        public event Action<Indicator> SelectionChanged;
+
+        /// <summary>Worker preference: global size of panels and symbols.</summary>
+        public float GlobalScale => WorkerPreferenceStore.Current.panelScale;
+
+        public void Select(Indicator indicator)
+        {
+            if (Selected == indicator) return;
+            if (Selected is PanelIndicator oldPanel && oldPanel != null) oldPanel.SetSelected(false);
+            Selected = indicator != null && !indicator.Removing ? indicator : null;
+            if (Selected is PanelIndicator newPanel) newPanel.SetSelected(true);
+            try { SelectionChanged?.Invoke(Selected); }
+            catch (Exception ex) { Debug.LogException(ex, this); }
+        }
+
+        /// <summary>The selected indicator if it is a <typeparamref name="T"/>, else the newest live <typeparamref name="T"/>.</summary>
+        public T FocusedOrNewest<T>() where T : Indicator
+        {
+            if (Selected is T s && s != null && !s.Removing) return s;
+            T newest = null;
+            foreach (var i in _live.Values)
+                if (i is T t && t != null && (newest == null || t.Id > newest.Id)) newest = t;
+            return newest;
+        }
+
+        /// <summary>Applies the global scale to everything on screen (preferences changed).</summary>
+        private void ApplyGlobalScale(WorkerPreferences prefs)
+        {
+            foreach (var i in _live.Values)
+            {
+                if (i is PanelIndicator p) p.ApplyScale();
+                else if (i is SymbolIndicator s) s.UserScale = prefs.panelScale * s.LocalScale;
+            }
+        }
 
         private T Create<T>(IndicatorSpec spec, IndicatorKind kind, Action<T> configure, string summary) where T : Indicator
         {
@@ -282,6 +334,7 @@ namespace Arture.Spatial
             if (!_live.TryGetValue(id, out var indicator)) return;
             _live.Remove(id);
             if (indicator == null) return;
+            if (Selected == indicator) Select(null);
             indicator.Removing = true;
             indicator.RaiseRemoved();
             try { IndicatorRemoved?.Invoke(indicator); }

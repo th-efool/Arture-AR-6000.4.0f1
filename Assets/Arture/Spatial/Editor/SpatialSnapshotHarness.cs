@@ -97,6 +97,26 @@ namespace Arture.Spatial.Editor
                 if (media != null && image != null) media.ShowTexture(image, "Sample image · CC BY-SA · Wikimedia Commons");
                 SpatialTools.OpenWeb(new JObject { ["url"] = "https://www.example.com/pump-seal-guide", ["reason"] = "Step-by-step mechanical seal replacement guide." });
             });
+            Action compose = () =>
+            {
+                var r = SpatialTools.ComposeAsync(new JObject
+                {
+                    ["highlight"] = new JArray("SuctionFlange", "DischargeFlange", "PumpCasing"),
+                    ["title"] = "Water path",
+                    ["answer"] = "Water enters at the suction flange, the impeller throws it into the casing, and it leaves under pressure at the discharge flange.",
+                    ["labels"] = new JArray("Inlet", "Outlet", "Casing"),
+                    ["items"] = new JArray(
+                        new JObject { ["type"] = "link", ["component"] = "SuctionFlange", ["to"] = "DischargeFlange", ["variant"] = "flow", ["label"] = "Flow" })
+                }).GetAwaiter().GetResult();
+                Debug.Log("[SpatialSnapshots] compose: " + r.ToString(Newtonsoft.Json.Formatting.None));
+            };
+            Shot(rig, dir, "phone_4_compose", SpatialMedium.PhoneAR, 1080, 2340, 62f, PhoneView, compose);
+            Shot(rig, dir, "headset_4_compose", SpatialMedium.Headset, 1920, 1080, 72f, HeadsetView, compose);
+            Shot(rig, dir, "closeup_link_tags", SpatialMedium.Headset, 1600, 1200, 50f, CloseView, () =>
+            {
+                rig.Machine.Machine_Highlight(new JObject { ["components"] = new JArray("ElectricMotor", "ShaftCoupling", "Impeller") });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "link", ["variant"] = "arrow", ["component"] = "ElectricMotor", ["to"] = "Impeller", ["label"] = "Torque" });
+            });
             Shot(rig, dir, "closeup_symbols", SpatialMedium.Headset, 1600, 1200, 50f, CloseView, () =>
             {
                 SpatialTools.ShowSymbol(new JObject { ["symbol"] = "sign", ["variant"] = "stop", ["component"] = "ElectricMotor" });

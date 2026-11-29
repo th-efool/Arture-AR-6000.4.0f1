@@ -129,9 +129,10 @@ namespace Arture.Spatial
             {
                 Vector2 size = panel.SizeUnits;
                 if (size.x < 1f) { SpatialStyle.ForceLayout(panel.Root); size = panel.SizeUnits; }
-                // Canvases are in dmm, so half-angles do not depend on distance.
-                float halfW = Mathf.Atan(size.x / 2000f) * Mathf.Rad2Deg;
-                float halfH = Mathf.Atan(size.y / 2000f) * Mathf.Rad2Deg;
+                // Canvases are in dmm, so half-angles do not depend on distance (only on the user's size choice).
+                float k = panel.EffectiveScale;
+                float halfW = Mathf.Atan(size.x * k / 2000f) * Mathf.Rad2Deg;
+                float halfH = Mathf.Atan(size.y * k / 2000f) * Mathf.Rad2Deg;
 
                 if (panel.UserPlaced && panel.Placed)
                 {
@@ -208,10 +209,11 @@ namespace Arture.Spatial
             if (intent == PlacementIntent.Peripheral)
             {
                 float d = SpatialStyle.SurfaceDistance;
-                // Right side first: the procedure panel lives on the left (-24 deg).
-                Add(14f + halfW, -6f, d);
-                Add(14f + halfW * 3f + gap, -6f, d);
-                Add(-30f - halfW, -6f, d);
+                // Right side first (the procedure panel lives on the left, -24°) unless the worker prefers the left.
+                float side = WorkerPreferenceStore.Current.panelSide == "left" ? -1f : 1f;
+                Add(side * (14f + halfW), -6f, d);
+                Add(side * (14f + halfW * 3f + gap), -6f, d);
+                Add(-side * (30f + halfW), -6f, d);
                 Add(0f, -22f, d);
             }
 
@@ -371,7 +373,9 @@ namespace Arture.Spatial
                 root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
                 root.pivot = new Vector2(0.5f, 1f);
                 if (root.rect.height < 1f) SpatialStyle.ForceLayout(root);
-                float h = root.rect.height;
+                float scale = panel.EffectiveScale;
+                if (!Mathf.Approximately(root.localScale.x, scale)) root.localScale = Vector3.one * scale;
+                float h = root.rect.height * scale;
 
                 bool hasTarget = TryProjectAnchor(panel, cam, safe, out Vector2 targetLocal);
 
@@ -386,7 +390,7 @@ namespace Arture.Spatial
                 if (!surface)
                 {
                     // Top band or bottom band: whichever hides less of the machine and never the target itself.
-                    float w = root.rect.width;
+                    float w = root.rect.width * scale;
                     var top = new Rect(-w * 0.5f, cursorTop - h, w, h);
                     var bottom = new Rect(-w * 0.5f, cursorBottom, w, h);
                     float topScore = ScreenOverlap(top, work) + (hasTarget && top.Contains(targetLocal) ? 1e9f : 0f);
@@ -468,7 +472,7 @@ namespace Arture.Spatial
             if (panel.Leader == null) panel.Leader = LeaderLine.CreateScreen(_presenter.OverlaySafeArea);
             var root = panel.Root;
             Vector2 topCenter = root.anchoredPosition;
-            float h = root.rect.height, hw = root.rect.width * 0.5f;
+            float h = root.rect.height * root.localScale.y, hw = root.rect.width * root.localScale.x * 0.5f;
             // Exit from the card's bottom edge (or top edge when the target is above the card).
             bool below = target.y < topCenter.y - h;
             float y = below ? topCenter.y - h : topCenter.y;

@@ -17,11 +17,18 @@ namespace Arture.Spatial
         public string Axis;
         /// <summary>Short label shown on a slate plate under the symbol (e.g. "Isolate here").</summary>
         public string Label;
+        /// <summary>Links only: the second target.</summary>
+        public SpatialAnchor To;
+        /// <summary>Links only: line, arrow (from → to), flow (animated), both.</summary>
+        public LinkStyle LinkStyle = LinkStyle.Arrow;
 
         public string Describe()
         {
-            string v = Kind == IndicatorKind.Arrow ? Arrow.ToString() : Kind == IndicatorKind.Sign ? Sign.ToString() : Hand.ToString();
-            string where = Anchor != null ? " on " + Anchor.Label : "";
+            string v = Kind == IndicatorKind.Arrow ? Arrow.ToString() : Kind == IndicatorKind.Sign ? Sign.ToString()
+                : Kind == IndicatorKind.Hand ? Hand.ToString() : Kind == IndicatorKind.Link ? LinkStyle.ToString() : "";
+            string where = Kind == IndicatorKind.Link
+                ? $" {Anchor?.Label ?? "?"} → {To?.Label ?? "?"}"
+                : Anchor != null ? " on " + Anchor.Label : "";
             return $"{Kind.ToString().ToLowerInvariant()} {v}{where}{(string.IsNullOrWhiteSpace(Label) ? "" : " \"" + Label + "\"")}";
         }
     }
@@ -60,6 +67,7 @@ namespace Arture.Spatial
             Spec = spec;
             Kind = spec.Kind;
             if (spec.Kind == IndicatorKind.Sign) Tone = SpatialParse.ToneOf(spec.Sign);
+            else if (spec.Kind == IndicatorKind.Tag || spec.Kind == IndicatorKind.Link) Tone = spec.Tone;
             else if (spec.Tone == Tone.Info) Tone = Tone.Direction;
         }
 
@@ -81,6 +89,12 @@ namespace Arture.Spatial
 
         protected virtual void BuildVisual()
         {
+            if (Kind == IndicatorKind.Tag)
+            {
+                BaseSize = 0.06f;
+                AddMesh(Visual, SymbolMeshes.Dot(), SpatialStyle.ToneColor(Tone));
+                return;
+            }
             if (Kind == IndicatorKind.Sign)
             {
                 BaseSize = 0.12f;
@@ -122,6 +136,14 @@ namespace Arture.Spatial
         }
 
         private readonly Dictionary<Renderer, Color> _baseColors = new Dictionary<Renderer, Color>();
+
+        /// <summary>Adds a renderer the subclass built itself so fades and tint apply to it.</summary>
+        protected void RegisterRenderer(Renderer r, Color color)
+        {
+            if (r == null) return;
+            Renderers.Add(r);
+            _baseColors[r] = color;
+        }
         private readonly HashSet<Renderer> _plates = new HashSet<Renderer>();
         private TextMeshPro _glyph;
 
@@ -168,6 +190,7 @@ namespace Arture.Spatial
         private void BuildLabel()
         {
             string text = Spec.Label;
+            if (string.IsNullOrWhiteSpace(text) && Kind == IndicatorKind.Tag) text = PrettyName(Anchor?.Label);
             if (string.IsNullOrWhiteSpace(text))
             {
                 if (Kind == IndicatorKind.Sign && Spec.Sign == SignVariant.NoTouch) text = "Do not touch";
@@ -217,7 +240,8 @@ namespace Arture.Spatial
             float minDeg = headset ? 3.5f : 5f, maxDeg = headset ? 14f : 16f;
             float minSize = 2f * dist * Mathf.Tan(minDeg * 0.5f * Mathf.Deg2Rad);
             float maxSize = 2f * dist * Mathf.Tan(maxDeg * 0.5f * Mathf.Deg2Rad);
-            Size = Mathf.Clamp(BaseSize, minSize, maxSize);
+            if (Kind == IndicatorKind.Tag) minSize *= 0.25f;
+            Size = Mathf.Clamp(BaseSize, minSize, maxSize) * UserScale;
 
             // Edit-mode previews (validator, snapshots) show a representative mid-motion frame.
             float t = Application.isPlaying ? Time.realtimeSinceStartup - _born : 0.6f;
@@ -244,6 +268,14 @@ namespace Arture.Spatial
             Vector3 right = Vector3.ProjectOnPlane(head.right, Vector3.up).normalized;
             if (right.sqrMagnitude < 1e-4f) right = head.right;
             float s = Size;
+
+            if (Kind == IndicatorKind.Tag)
+            {
+                Vector3 toEye = (eye - p).normalized;
+                Visual.SetPositionAndRotation(p + toEye * 0.01f, Quaternion.identity);
+                Visual.localScale = Vector3.one * Mathf.Max(0.008f, s * 0.22f);
+                return;
+            }
 
             if (Kind == IndicatorKind.Sign)
             {
@@ -306,11 +338,50 @@ namespace Arture.Spatial
         {
             if (_labelRoot == null) return;
             Vector3 eye = head.position;
-            // Step toward the viewer (not just along the box normal) so the label never sinks into the machine.
-            Vector3 toEye = (eye - _lastPoint).normalized;
-            Vector3 pos = _lastPoint + toEye * Mathf.Max(Size * 0.9f, 0.06f) - Vector3.up * (Size * 0.7f);
+            Vector3 pos = LabelPosition(eye, out float scale);
             _labelRoot.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - eye, Vector3.up));
-            _labelRoot.localScale = Vector3.one * Size * 0.9f;
+            _labelRoot.localScale = Vector3.one * scale;
+        }
+
+        /// <summary>Where the label plate goes. Steps toward the viewer so it never sinks into the machine.</summary>
+        protected virtual Vector3 LabelPosition(Vector3 eye, out float scale)
+        {
+            Vector3 toEye = (eye - _lastPoint).normalized;
+            float dist = Vector3.Distance(eye, _lastPoint);
+            if (Kind == IndicatorKind.Tag)
+            {
+                // Tag label floats just above its dot, at a readable constant angular size.
+                // Label text is ~0.17 units tall, so dist*0.085 keeps it at ~14 dmm (above the 13 dmm floor).
+                scale = Mathf.Max(0.05f, dist * 0.085f) * UserScale;
+                return _lastPoint + toEye * 0.03f + Vector3.up * (scale * 0.45f);
+            }
+            scale = Size * 0.9f;
+            return _lastPoint + toEye * Mathf.Max(Size * 0.9f, 0.06f) - Vector3.up * (Size * 0.7f);
+        }
+
+        /// <summary>Effective size multiplier = worker's global scale × <see cref="LocalScale"/>.</summary>
+        public float UserScale { get; set; } = 1f;
+
+        /// <summary>This indicator's own size multiplier (Spatial_Resize), 0.5–2.5.</summary>
+        public float LocalScale { get; private set; } = 1f;
+
+        public void SetLocalScale(float scale, float global)
+        {
+            LocalScale = Mathf.Clamp(scale, 0.5f, 2.5f);
+            UserScale = LocalScale * global;
+        }
+
+        protected static string PrettyName(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return string.Empty;
+            var sb = new System.Text.StringBuilder(id.Length + 4);
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (i > 0 && char.IsUpper(c) && !char.IsUpper(id[i - 1])) sb.Append(' ');
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         protected Vector3 ArrowDirection(Vector3 n, Vector3 right, Transform head)
