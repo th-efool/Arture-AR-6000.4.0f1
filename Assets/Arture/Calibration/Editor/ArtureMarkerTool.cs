@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Arture.Calibration;
+using Arture.Machines.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.ARSubsystems;
@@ -28,10 +29,10 @@ namespace Arture.Calibration.Editor
         [MenuItem("Tools/Arture/Calibration/Set Up Marker Tracking")]
         public static void SetupMenu()
         {
-            string id = SetupAll();
+            string ids = SetupAll();
             EditorUtility.DisplayDialog("Marker tracking set up",
-                $"Machine: {id}\n\nPrint {PrintFolder}/{id}-print.png at exactly {DefaultMarkerWidth * 100:0} cm wide (the whole image, edge to edge) and fix it flat next to the machine. " +
-                "Then use the CAL panel in a development build to dial the machine onto the real one.", "OK");
+                $"Machines: {ids}\n\nPrint each {PrintFolder}/<id>-print.png at its markerWidthMeters (default {DefaultMarkerWidth * 100:0} cm) wide, edge to edge, " +
+                "and fix it flat on that machine. Then use the CAL panel in a development build to dial each machine onto the real one.", "OK");
         }
 
         public static void SetupBatch()
@@ -42,20 +43,34 @@ namespace Arture.Calibration.Editor
             EditorApplication.Exit(code);
         }
 
+        /// <summary>
+        /// One marker per machine: every entry of <c>Resources/MachineCatalog.json</c> plus any machine placed in the scene.
+        /// Renders markers, fills the reference library (image name = machine id, physical size = markerWidthMeters),
+        /// wires the scene, adds missing calibration defaults and exports the printables. Returns the ids, comma separated.
+        /// </summary>
         public static string SetupAll()
         {
             var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            var profile = UnityEngine.Object.FindAnyObjectByType<MachineProfile>();
-            string machineId = profile != null && !string.IsNullOrWhiteSpace(profile.MachineID) ? profile.MachineID.Trim() : "ATR-DEMO-PUMP-001";
+            var machines = MachineCatalogEditor.LoadCatalog().Entries.Select(e => (id: e.machineId, width: e.markerWidthMeters)).ToList();
+            foreach (var profile in UnityEngine.Object.FindObjectsByType<MachineProfile>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                string id = profile != null && !string.IsNullOrWhiteSpace(profile.MachineID) ? profile.MachineID.Trim() : null;
+                if (id != null && !machines.Any(m => string.Equals(m.id, id, StringComparison.OrdinalIgnoreCase))) machines.Add((id, DefaultMarkerWidth));
+            }
+            if (machines.Count == 0) machines.Add(("ATR-DEMO-PUMP-001", DefaultMarkerWidth));
 
-            Texture2D marker = CreateMarkerAsset(machineId, DefaultMarkerWidth);
-            var library = CreateOrUpdateLibrary(machineId, marker, DefaultMarkerWidth);
+            XRReferenceImageLibrary library = null;
+            foreach (var (id, width) in machines)
+            {
+                Texture2D marker = CreateMarkerAsset(id, width);
+                library = CreateOrUpdateLibrary(id, marker, width);
+                EnsureDefaultsEntry(id, width);
+                ExportPrintable(id);
+            }
             AddAlignmentToScene(scene, library);
-            EnsureDefaultsFile(machineId);
-            ExportPrintable(machineId);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            return machineId;
+            return string.Join(", ", machines.Select(m => m.id));
         }
 
         // ------------------------------------------------------------------ marker image
@@ -93,7 +108,7 @@ namespace Arture.Calibration.Editor
             int zone = (int)(size * 0.60f);
             int zx = (size - zone) / 2, zy = (size - zone) / 2;
             Fill(px, size, zx, zy, zone, zone, new Color32(255, 255, 255, 255));
-            bool[,] qr = QrEncoder.Encode("arture:marker:" + machineId);
+            bool[,] qr = QrEncoder.Encode(Arture.Machines.MachineCatalog.MarkerPayload(machineId));
             int modules = qr.GetLength(0);
             int perModule = Mathf.Max(1, (int)(zone * 0.90f) / (modules + 0)); // whole pixels per module, quiet zone = the white margin
             int qrPixels = perModule * modules;
@@ -177,14 +192,29 @@ namespace Arture.Calibration.Editor
             EditorSceneManager.SaveScene(scene);
         }
 
-        private static void EnsureDefaultsFile(string machineId)
+        /// <summary>Adds an identity calibration for a machine that has none yet; never touches tuned entries.</summary>
+        private static void EnsureDefaultsEntry(string machineId, float widthMeters)
         {
-            if (File.Exists(DefaultsPath)) { AssetDatabase.ImportAsset(DefaultsPath); return; }
+            var root = File.Exists(DefaultsPath)
+                ? (Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(DefaultsPath)))
+                : new Newtonsoft.Json.Linq.JObject { ["schemaVersion"] = 1, ["machines"] = new Newtonsoft.Json.Linq.JArray() };
+            var list = root["machines"] as Newtonsoft.Json.Linq.JArray ?? new Newtonsoft.Json.Linq.JArray();
+            root["machines"] = list;
+            if (list.Any(t => string.Equals((string)t["machineId"], machineId, StringComparison.OrdinalIgnoreCase)))
+            {
+                AssetDatabase.ImportAsset(DefaultsPath);
+                return;
+            }
+            list.Add(new Newtonsoft.Json.Linq.JObject
+            {
+                ["machineId"] = machineId,
+                ["posX"] = 0.0, ["posY"] = 0.0, ["posZ"] = 0.0,
+                ["rotX"] = 0.0, ["rotY"] = 0.0, ["rotZ"] = 0.0,
+                ["scale"] = 1.0,
+                ["markerWidthMeters"] = Math.Round(widthMeters, 3)
+            });
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultsPath));
-            File.WriteAllText(DefaultsPath,
-                "{\n  \"schemaVersion\": 1,\n  \"machines\": [\n    {\n      \"machineId\": \"" + machineId + "\",\n" +
-                "      \"posX\": 0.0, \"posY\": 0.0, \"posZ\": 0.0,\n      \"rotX\": 0.0, \"rotY\": 0.0, \"rotZ\": 0.0,\n" +
-                "      \"scale\": 1.0,\n      \"markerWidthMeters\": " + DefaultMarkerWidth.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "\n    }\n  ]\n}\n");
+            File.WriteAllText(DefaultsPath, root.ToString(Newtonsoft.Json.Formatting.Indented) + "\n");
             AssetDatabase.ImportAsset(DefaultsPath);
         }
 

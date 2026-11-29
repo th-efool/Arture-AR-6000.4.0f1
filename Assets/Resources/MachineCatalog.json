@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "defaultMachineId": "ATR-DEMO-PUMP-001",
+  "machines": [
+    {
+      "machineId": "ATR-DEMO-PUMP-001",
+      "displayName": "Demo water pump",
+      "machineType": "CentrifugalWaterPump",
+      "prefab": "Machines/WaterPump",
+      "authoredScale": 3.0,
+      "markerWidthMeters": 0.20,
+      "aliases": [ "water pump", "centrifugal pump" ],
+      "location": ""
+    }
+  ]
+}

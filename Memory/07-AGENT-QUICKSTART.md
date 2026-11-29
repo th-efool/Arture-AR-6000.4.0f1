@@ -10,13 +10,14 @@
 | :--- | :--- |
 | Cards, panels, arrows/signs/hands, tags, links, images, web, voice control of panels, per-worker preferences, layout | `05-SPATIAL-PRESENTATION.md` |
 | Procedure steps, step highlight, stored-procedure list, snapshots | `04-PROCEDURE-MODE.md` (+ `05` §5.2 for step + extras) |
-| Putting the 3D machine on the real one (marker, offsets, CAL panel) | `06-MARKER-CALIBRATION.md` |
+| Putting the 3D machine on the real one (marker, offsets, CAL panel, alignment HUD) | `06-MARKER-CALIBRATION.md` |
+| Adding a machine model, QR/marker recognition, switching/summoning machines | `06-MARKER-CALIBRATION.md` §0 / §0b |
 | Machine highlight, x-ray, `Machine_*` tools, components | `01-UNITY-AR-SPATIAL-SYSTEM.md` |
 | Realtime voice, mic, audio, session prompt rules | `02-REALTIME-VOICE-AND-AUDIO-PIPELINE.md` |
 | RAG / vector stores | `03-RAG-VECTOR-KNOWLEDGE-ENGINE.md` |
 | API keys / `.env` | `00` §4b (below, §6) |
 
-Code map in one line each: `Assets/Arture/Spatial` (presentation), `Assets/Arture/Calibration` (marker), `Assets/Arture/Config` (.env → keys), `Assets/Procedures` (procedure mode), `Assets/Scripts/MachineInteraction.cs` (highlight + step focus), `Assets/ConvoAI` (voice + debug), `Packages/com.convai.openai` (voice/RAG package).
+Code map in one line each: `Assets/Arture/Spatial` (presentation), `Assets/Arture/Machines` (catalog, summon/switch, machine voice tools), `Assets/Arture/Calibration` (marker, alignment HUD), `Assets/Arture/Config` (.env → keys), `Assets/Procedures` (procedure mode), `Assets/Scripts/MachineInteraction.cs` (highlight + step focus), `Assets/ConvoAI` (voice + debug), `Packages/com.convai.openai` (voice/RAG package).
 
 ## 2. Unity batch commands (Windows, Unity 6000.4.0f1)
 
@@ -28,7 +29,8 @@ Set once: `$u = "C:\Program Files\Unity\Hub\Editor\6000.4.0f1\Editor\Unity.exe";
 | All EditMode tests (~3 min) | `-batchmode -nographics -runTests -testPlatform EditMode -testResults <xml>` (no `-quit`); parse `//test-case[@result='Failed']` |
 | Machine validator (17+ checks) | `-batchmode -quit -nographics -executeMethod MachineInteractionValidator.RunFullValidation`; grep `[FAIL]` |
 | Visual review PNGs | `-batchmode -executeMethod Arture.Spatial.Editor.SpatialSnapshotHarness.RunBatch -shotsDir <dir>` (**no** `-nographics`, needs a GPU) |
-| Marker + library + scene setup | `-batchmode -nographics -executeMethod Arture.Calibration.Editor.ArtureMarkerTool.SetupBatch` |
+| Marker + library + scene setup (all catalog machines) | `-batchmode -nographics -executeMethod Arture.Calibration.Editor.ArtureMarkerTool.SetupBatch` |
+| Machine catalog validator | `-batchmode -nographics -executeMethod Arture.Machines.Editor.MachineCatalogEditor.ValidateBatch`; grep `[FAIL]` (exits 1 on failure) |
 | Phone APK | `-batchmode -nographics -buildTarget Android -executeMethod Arture.Spatial.Editor.ArtureBuild.BuildPhone` (~5-11 min; `BuildPhoneCalibration` = development build with CAL panel; `BuildQuest` = Quest) |
 | Regenerate keys from `.env` | `-batchmode -quit -nographics -executeMethod Arture.Config.Editor.ArtureEnvGenerator.Regenerate` |
 
@@ -71,4 +73,6 @@ Keys live only in the gitignored project-root `.env`. `ArtureEnvGenerator` → g
 2. Headset: a few overlaps remain at 5+ panels (image panel vs confirm bar); consider collapsing the lowest-priority panel to a chip.
 3. Quest APK (`ArtureBuild.BuildQuest`) builds, but nothing ran on a headset: verify touch alignment, hand/controller input, panel layout.
 4. Embedded webview provider for in-app web panels (Quest).
-5. Voice control paths (`Spatial_*`, `Procedure_ListStored`) are unit/validator-tested but not exercised end-to-end against the live model.
+5. Voice control paths (`Spatial_*`, `Procedure_ListStored`, `Machine_Switch/Align/ListKnown`) are unit/validator-tested but not exercised end-to-end against the live model.
+6. Only one machine (the pump) is in `MachineCatalog.json`; the multi-machine switch flow (second marker summons a second prefab) is untested until a second model exists.
+7. PowerShell 5.1 `Get-Content | Set-Content` re-encodes files (adds BOM, breaks `·`): edit files with the Edit tool, not shell rewrites.

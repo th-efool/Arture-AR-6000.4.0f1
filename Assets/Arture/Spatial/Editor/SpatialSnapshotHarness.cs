@@ -18,7 +18,7 @@ namespace Arture.Spatial.Editor
     /// </summary>
     public static class SpatialSnapshotHarness
     {
-        private const string PumpPrefab = "Assets/Prefabs/WaterPump.prefab";
+        private const string PumpPrefab = "Assets/Resources/Machines/WaterPump.prefab";
 
         [MenuItem("Tools/Arture/Spatial Snapshots (render PNGs)")]
         public static void RunFromMenu() => Run(Path.GetFullPath("Temp/SpatialShots"));

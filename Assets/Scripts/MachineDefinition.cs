@@ -71,19 +71,23 @@ public static class MachineDefinitions
         ToolTurret
     }
 
+    /// <summary>
+    /// The component enum for a machine type: the nested enum in <see cref="MachineDefinitions"/> with the same name.
+    /// Adding a machine type therefore needs only two things: a <see cref="MachineType"/> value and a nested enum of the
+    /// same name (with [Description] on each part). No switch to update.
+    /// </summary>
     public static Type GetComponentEnumType(MachineType machineType)
     {
-        return machineType switch
-        {
-            MachineType.CentrifugalWaterPump =>
-                typeof(CentrifugalWaterPump),
+        Type nested = typeof(MachineDefinitions).GetNestedType(machineType.ToString(), BindingFlags.Public);
+        if (nested != null && nested.IsEnum) return nested;
+        throw new ArgumentOutOfRangeException(nameof(machineType), machineType,
+            $"No component enum 'MachineDefinitions.{machineType}'. Add a public nested enum with that exact name.");
+    }
 
-            MachineType.CNC =>
-                typeof(CNC),
-
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(machineType), machineType, null)
-        };
+    /// <summary>Machine type from its name (as written in Resources/MachineCatalog.json); false when unknown.</summary>
+    public static bool TryParseMachineType(string name, out MachineType type)
+    {
+        return Enum.TryParse(name?.Trim() ?? "", true, out type) && Enum.IsDefined(typeof(MachineType), type);
     }
 
     public static Array GetComponentValues<TComponent>()

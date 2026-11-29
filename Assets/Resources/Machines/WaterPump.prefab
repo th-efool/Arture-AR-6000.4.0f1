@@ -7891,6 +7891,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3564914339968251930}
   - component: {fileID: 1500477631782305500}
+  - component: {fileID: 7240363688531234982}
   m_Layer: 0
   m_Name: WaterPump
   m_TagString: Untagged
@@ -7992,6 +7993,26 @@ MonoBehaviour:
     GameObjectRef: {fileID: 2683572697793381726}
     ComponentDescription: Fastens machine components and mounting supports to the
       baseplate.
+--- !u!114 &7240363688531234982
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7863459636288244251}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7df94388d384da54bbb80f5b4b351155, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MachineInteraction
+  showCards: 1
+  highlightColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  outlineWidthPixels: 4.5
+  bloomGlowIntensity: 1.35
+  focusShader: {fileID: 4800000, guid: a1b2c3d4e5f6478990123456789abcde, type: 3}
+  unselectedOpacity: 0.27
+  autoClearSeconds: 12
+  conversationManager: {fileID: 0}
 --- !u!1 &7921824679456947915
 GameObject:
   m_ObjectHideFlags: 0

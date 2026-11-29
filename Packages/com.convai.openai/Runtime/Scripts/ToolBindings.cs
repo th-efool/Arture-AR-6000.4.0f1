@@ -25,6 +25,20 @@ namespace OpenAI
 			if (registerOnAwake) RegisterAll();
 		}
 
+		/// <summary>The GameObject whose behaviours implement the tools.</summary>
+		public GameObject Target => target;
+
+		/// <summary>
+		/// Points every tool at a different GameObject (e.g. when the app swaps the active machine model) and re-registers
+		/// them; handlers registered under the same names are replaced.
+		/// </summary>
+		public void Retarget(GameObject newTarget)
+		{
+			if (newTarget == null || newTarget == target) return;
+			target = newTarget;
+			RegisterAll();
+		}
+
 		public void RegisterAll()
 		{
 			if (toolsJson == null) { Debug.LogWarning("[OpenAI] ToolBindings.toolsJson is null"); return; }

@@ -2068,6 +2068,9 @@ MonoBehaviour:
   library: {fileID: 11400000, guid: e1b0e0a08795b5e4dbb8ca18e5063451, type: 2}
   autoLockSeconds: 3
   followRate: 10
+  steadyMeters: 0.015
+  hideUntilAligned: 1
+  refineWhileLocked: 1
 --- !u!4 &667799735
 Transform:
   m_ObjectHideFlags: 0
@@ -8691,11 +8694,10 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 7863459636288244251, guid: 16c40df1b86298443993a6641133e717, type: 3}
   m_PrefabInstance: {fileID: 8874221624834390257}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &919132148098005521
+--- !u!114 &919132148098005521 stripped
 MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
+  m_CorrespondingSourceObject: {fileID: 7240363688531234982, guid: 16c40df1b86298443993a6641133e717, type: 3}
+  m_PrefabInstance: {fileID: 8874221624834390257}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 919132148098005520}
   m_Enabled: 1
@@ -8703,14 +8705,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7df94388d384da54bbb80f5b4b351155, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MachineInteraction
-  showCards: 1
-  highlightColor: {r: 1, g: 0.85, b: 0.1, a: 1}
-  outlineWidthPixels: 4.5
-  bloomGlowIntensity: 1.35
-  focusShader: {fileID: 4800000, guid: a1b2c3d4e5f6478990123456789abcde, type: 3}
-  unselectedOpacity: 0.27
-  autoClearSeconds: 12
-  conversationManager: {fileID: 866926738527293302}
 --- !u!1001 &5214591598045136834
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -9013,6 +9007,10 @@ PrefabInstance:
       propertyPath: MachineType
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 7240363688531234982, guid: 16c40df1b86298443993a6641133e717, type: 3}
+      propertyPath: conversationManager
+      value: 
+      objectReference: {fileID: 866926738527293302}
     - target: {fileID: 7863459636288244251, guid: 16c40df1b86298443993a6641133e717, type: 3}
       propertyPath: m_Name
       value: WaterPrump
@@ -9020,10 +9018,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 7863459636288244251, guid: 16c40df1b86298443993a6641133e717, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 919132148098005521}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 16c40df1b86298443993a6641133e717, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:

@@ -1,6 +1,6 @@
 # 01 — Unity AR Spatial System, Digital Twin & Machine Tools
 
-> **Scope**: `d:\ThisPC\Documents\ArtureUnity\Arture-AR-6000.4.0f1\Assets\Scripts\**`, `Assets\Prefabs\WaterPump.prefab`, `Assets\Scenes\SampleScene.unity`, `Assets\Resources\MachineFocus.shader`.
+> **Scope**: `Assets\Scripts\**`, `Assets\Resources\Machines\WaterPump.prefab`, `Assets\Scenes\SampleScene.unity`, `Assets\Resources\MachineFocus.shader`. Machine catalog / summoning / switching: Memory/06.
 > **Update Rule**: If you add/modify machine types, component enums, highlight/x-ray shaders, 3D floating UI cards, or `Machine_*` AI tool methods, update this file before completing your turn.
 
 ---
@@ -55,6 +55,7 @@ All methods below are marked `[Preserve]` for IL2CPP/Quest builds, take a single
 | **`Machine_SetScale`** | `{ "scale": 1.25 }` *(or `x, y, z`)* | Scales the 3D machine transform uniformly or per-axis (clamped to safe bounds). |
 | **`Machine_Rotate`** | `{ "axis": "X\|Y\|Z", "degrees": 45 }` *(or `x, y, z`)* | Rotates the machine around its spatial pivot so the technician can inspect hidden angles. |
 | **`Machine_Translate`** | `{ "x": 0.1, "y": 0.0, "z": -0.2 }` | Moves/offsets the machine in local/world space. |
+| **`Machine_ListKnown`** / **`Machine_Switch`** / **`Machine_Align`** | see Memory/06 §0b | Registered by `Assets/Arture/Machines/Runtime/MachineTools.cs` (not `MachineTools.json`): list catalog machines, switch the live machine, re-align / place here / lock / unlock / status. |
 
 ### `CentrifugalWaterPump` Valid Component Identifiers (14 Parts)
 `ElectricMotor`, `MotorTerminalBox`, `MotorCoolingFanCover`, `ShaftCoupling`, `CouplingGuard`, `PumpCasing`, `Impeller`, `PumpShaft`, `BearingHousing`, `SuctionFlange`, `DischargeFlange`, `Baseplate`, `MountingFoot`, `MountingBolt`.
@@ -64,13 +65,13 @@ All methods below are marked `[Preserve]` for IL2CPP/Quest builds, take a single
 ## 4. Where to Butt In (Extension Hooks for Agents)
 
 ### Hook A: Adding a New Machine Digital Twin (e.g., `HydraulicPress` or `GasTurbine`)
-1. Open `Assets/Scripts/MachineDefinition.cs`:
-   - Add the new enum value to `public enum MachineType`.
-   - Create a nested enum inside `MachineDefinitions` with `[Description("...")]` attributes on every part.
-   - Add the switch arm in `MachineDefinitions.GetComponentEnumType(MachineType)`.
-2. Attach `MachineProfile` + `MachineInteraction` + `ToolBindings` to the new 3D model prefab root.
-3. In the Unity Inspector on `MachineProfile`, select the new `MachineType` and drag each child mesh into its matching `MachineComponent.GameObjectRef` slot.
-4. Update the prompt Vocabulary list in `ConvoAIMicPermissionStarter.cs` (`transcription.prompt`) so `gpt-live-transcribe` recognizes the new part names accurately.
+Full recipe (catalog, marker, summoning, validation): **Memory/06 §0**. In short:
+1. New machine **type** only: in `Assets/Scripts/MachineDefinition.cs` add the `MachineType` value and a public nested enum **with the same name** inside `MachineDefinitions` (`[Description("...")]` on every part). `GetComponentEnumType` finds it by name (no switch); `TryParseMachineType` reads catalog names.
+2. Prefab root: `MachineProfile` (MachineID, Name, type, every `GameObjectRef`) + `MachineInteraction`. **Do not** add `ToolBindings` to machine prefabs: the scene's ToolBindings is retargeted to the active machine by `MachineSummoner`.
+3. **Tools ▸ Arture ▸ Machines ▸ Add Selected Prefab To Catalog**, then **Validate Catalog**.
+4. Speech vocabulary for part names is automatic (`MachineTools` vocabulary provider); edit the static `transcription.prompt` in `ConvoAIMicPermissionStarter.cs` only for non-part words.
+
+Machine prefabs live in `Assets/Resources/Machines/` (the pump: `Assets/Resources/Machines/WaterPump.prefab`, root `MachineInteraction` is on the prefab, scene instance only overrides `conversationManager`). Only the active machine is enabled; others are parked inactive by `MachineSummoner` (Memory/06 §0b).
 
 ### Hook B: Adding a New Spatial AI Tool (e.g., `Machine_ExplodeView` or `Machine_AnimateFlow`)
 1. Add a `[Preserve] public JObject Machine_YourToolName(JObject args)` method (or `public async Task<JObject>`) to `Assets/Scripts/MachineInteraction.cs`.

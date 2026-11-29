@@ -50,6 +50,35 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
 
     private static void HandleToolsChanged() => _sessionRefreshRequested = true;
 
+    private static readonly List<Func<string>> VocabularyProviders = new List<Func<string>>();
+
+    /// <summary>
+    /// Adds words the speech recogniser should expect (machine and part names of the active machine, comma separated).
+    /// Appended to the transcription prompt; idempotent; triggers a refresh.
+    /// </summary>
+    public static void RegisterVocabularyProvider(Func<string> provider)
+    {
+        if (provider == null || VocabularyProviders.Contains(provider)) return;
+        VocabularyProviders.Add(provider);
+        _sessionRefreshRequested = true;
+    }
+
+    private static string BuildTranscriptionPrompt(string basePrompt)
+    {
+        var sb = new StringBuilder(basePrompt);
+        foreach (var provider in VocabularyProviders.ToArray())
+        {
+            try
+            {
+                string words = provider();
+                if (!string.IsNullOrWhiteSpace(words)) sb.Append(' ').Append(words.Trim());
+            }
+            catch (Exception ex) { Debug.LogWarning($"[ConvoAI] Vocabulary provider failed: {ex.Message}"); }
+        }
+        // The transcription prompt is a hint, keep it short enough to stay one.
+        return sb.Length > 1500 ? sb.ToString(0, 1500) : sb.ToString();
+    }
+
     private static string BuildProviderInstructions()
     {
         var sb = new StringBuilder();
@@ -710,7 +739,7 @@ public class ConvoAIMicPermissionStarter : MonoBehaviour
                     {
                         ["model"] = _transcribeModel,
                         ["language"] = "en",
-                        ["prompt"] = "What does the impeller do, electric motor, motor terminal box, cooling fan cover, shaft coupling, coupling guard, pump casing, pump shaft, bearing housing, suction flange, discharge flange, baseplate, pump mounting foot, mounting bolt, scale, rotate, move, translate, search knowledge base, manual, troubleshooting, maintenance, torque, lubrication, specs, procedure, next step, go back, take log and proceed, log it, start the procedure, cancel the procedure, note that, what is that, replace, remove, install, spindle, clamp, seal."
+                        ["prompt"] = BuildTranscriptionPrompt("What does the impeller do, electric motor, motor terminal box, cooling fan cover, shaft coupling, coupling guard, pump casing, pump shaft, bearing housing, suction flange, discharge flange, baseplate, pump mounting foot, mounting bolt, scale, rotate, move, translate, search knowledge base, manual, troubleshooting, maintenance, torque, lubrication, specs, procedure, next step, go back, take log and proceed, log it, start the procedure, cancel the procedure, note that, what is that, replace, remove, install, spindle, clamp, seal, switch machine, re-align, place it here.")
                     },
                     ["turn_detection"] = turnDetectionToken
                 },

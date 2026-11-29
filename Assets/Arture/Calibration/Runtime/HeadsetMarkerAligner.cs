@@ -42,9 +42,15 @@ namespace Arture.Calibration
         private XROrigin _origin;
         private XRHandSubsystem _hands;
         private float _nextHandLookup, _startAt = -1f;
-        private bool _prevConfirm, _prevCancel, _prevRestart, _autoStarted;
+        private bool _prevConfirm, _prevCancel, _prevRestart, _autoStarted, _restartRequested;
+        private string _alignedFor = "";
 
         private MarkerAlignment Alignment => MarkerAlignment.Instance;
+
+        /// <summary>Starts the three-touch alignment again (voice "re-align", HUD).</summary>
+        public void Restart() => _restartRequested = true;
+
+        public bool InProgress => _step != Step.Idle;
 
         private void OnDisable() => Cleanup();
         private void OnDestroy() => Cleanup();
@@ -63,6 +69,16 @@ namespace Arture.Calibration
             ReadButtons(out bool cancelDown, out bool restartDown);
             bool cancelEdge = cancelDown && !_prevCancel; _prevCancel = cancelDown;
             bool restartEdge = restartDown && !_prevRestart; _prevRestart = restartDown;
+
+            if (alignment.MachineId != _alignedFor)
+            {
+                // Another machine was summoned: it needs its own alignment.
+                _alignedFor = alignment.MachineId;
+                _autoStarted = false;
+                _startAt = Time.unscaledTime + 1.5f;
+            }
+
+            if (_restartRequested) { _restartRequested = false; restartEdge = true; }
 
             if (_step == Step.Idle)
             {

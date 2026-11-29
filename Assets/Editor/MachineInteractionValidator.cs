@@ -14,7 +14,7 @@ using UnityEngine.UI;
 
 public static class MachineInteractionValidator
 {
-    private const string WaterPumpPrefabPath = "Assets/Prefabs/WaterPump.prefab";
+    private const string WaterPumpPrefabPath = "Assets/Resources/Machines/WaterPump.prefab";
     private const string MachineToolsJsonPath = "Assets/MachineTools.json";
     private const string SampleScenePath = "Assets/Scenes/SampleScene.unity";
     private const string ReportPath = "Temp/MachineInteractionValidationReport.txt";
