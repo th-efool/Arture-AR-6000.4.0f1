@@ -1,0 +1,342 @@
+<title>Arture Field Copilot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: control-room night. Full-bleed renders, a narrow reading column, instrument-style data in mono.
+   One visual world (dark) on purpose: the renders are dark, the page frames them. */
+:root {
+  --ground: #0b0f15;        /* the bay at night */
+  --panel: #121923;         /* raised surfaces */
+  --panel-2: #18212d;
+  --line: #243142;          /* hairlines */
+  --ink: #e9eef4;           /* primary text */
+  --ink-2: #9fb0c2;         /* secondary text */
+  --ink-3: #6a7d91;         /* captions */
+  --amber: #ff9f2e;         /* the highlight: what to look at */
+  --amber-soft: rgba(255, 159, 46, 0.14);
+  --blueprint: #8fbbe8;     /* the ghost: everything else */
+  --blueprint-soft: rgba(143, 187, 232, 0.12);
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --gutter: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--ground); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--amber); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter-r); }
+.read { max-width: 64ch; }
+.eyebrow { font-family: var(--mono); font-size: 12.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h2 { font-size: clamp(30px, 4.6vw, 52px); font-weight: 800; font-stretch: 78%; line-height: 1.02; letter-spacing: -0.01em; }
+h3 { font-size: 21px; font-weight: 700; font-stretch: 92%; letter-spacing: 0.005em; }
+p { margin: 0; color: var(--ink-2); }
+section { padding-block: clamp(64px, 10vw, 120px); }
+.lede { font-size: clamp(18px, 2vw, 21px); color: var(--ink-2); }
+
+/* ---------- hero */
+.hero { margin-top: calc(-1 * env(safe-area-inset-top, 0px)); padding-top: calc(env(safe-area-inset-top, 0px) + 28px); padding-bottom: 40px;
+  background: radial-gradient(1200px 520px at 70% 8%, rgba(255,159,46,0.10), transparent 60%), radial-gradient(900px 600px at 10% 30%, rgba(143,187,232,0.08), transparent 60%), var(--ground); }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.mark { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-stretch: 110%; letter-spacing: 0.08em; font-size: 15px; text-transform: uppercase; }
+.mark svg { width: 26px; height: 26px; }
+.status { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 4px rgba(74,222,128,0.15); }
+.hero h1 { margin-top: clamp(40px, 7vw, 84px); font-size: clamp(44px, 8.4vw, 108px); font-weight: 900; font-stretch: 68%; line-height: 0.92; letter-spacing: -0.015em; max-width: 13ch; }
+.hero h1 em { font-style: normal; color: var(--amber); }
+.hero .lede { margin-top: 22px; max-width: 54ch; }
+.scan { margin-top: 26px; display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; font-family: var(--mono); font-size: 13px; color: var(--ink-2); border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 8px 16px; }
+.scan b { color: var(--amber); font-weight: 500; }
+.hero-shot { margin-top: clamp(36px, 6vw, 64px); border-radius: 18px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 120px rgba(0,0,0,0.55); }
+
+/* ---------- problem */
+.problem { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); align-items: start; }
+.problem ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--line); }
+.problem li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.problem li span { font-family: var(--mono); color: var(--ink-3); font-size: 13px; padding-top: 3px; }
+.problem li strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 4px; }
+
+/* ---------- flow (a real sequence: scan, lock, ask, guide) */
+.flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 44px; counter-reset: step; }
+.flow li { list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px 24px; position: relative; overflow: hidden; }
+.flow li::before { counter-increment: step; content: "0" counter(step); font-family: var(--mono); font-size: 12.5px; color: var(--amber); letter-spacing: 0.1em; }
+.flow li h3 { margin-top: 12px; }
+.flow li p { margin-top: 8px; font-size: 15.5px; }
+.flow li code { font-family: var(--mono); font-size: 12.5px; color: var(--blueprint); background: var(--blueprint-soft); padding: 2px 6px; border-radius: 5px; word-break: break-all; }
+.flow { padding: 0; }
+
+/* ---------- gallery */
+.gallery-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; flex-wrap: wrap; }
+.filters { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
+.filters button { font: 500 13px var(--mono); color: var(--ink-2); background: none; border: 0; padding: 8px 16px; border-radius: 999px; cursor: pointer; letter-spacing: 0.04em; }
+.filters button[aria-pressed="true"] { background: var(--amber); color: #1b1006; }
+.shots { margin-top: 32px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.shot { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+.shot.vr { grid-column: span 6; }
+.shot.phone { grid-column: span 3; }
+.shot a { display: block; background: #070a0e; }
+.shot.phone a { background: #0c1219; }
+.shot figcaption { padding: 16px 18px 18px; display: grid; gap: 6px; }
+.shot .tag { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--blueprint); }
+.shot.phone .tag { color: var(--amber); }
+.shot h3 { font-size: 18px; }
+.shot p { font-size: 14.5px; }
+
+/* ---------- capabilities */
+.caps { margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.cap { padding: 28px 26px 30px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+.cap .glyph { width: 34px; height: 34px; color: var(--amber); }
+.cap h3 { margin-top: 16px; }
+.cap p { margin-top: 8px; font-size: 15.5px; }
+.cap .spec { margin-top: 14px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); }
+
+/* ---------- visual language */
+.lang { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+.lang .pair { display: grid; gap: 14px; margin-top: 28px; }
+.swatch { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; }
+.swatch i { width: 44px; height: 44px; border-radius: 10px; display: block; }
+.swatch .a { background: var(--amber); box-shadow: 0 0 24px rgba(255,159,46,0.45); }
+.swatch .b { background: linear-gradient(135deg, rgba(143,187,232,0.55), rgba(143,187,232,0.12)); border: 1px solid rgba(143,187,232,0.7); }
+.swatch .c { background: conic-gradient(from 90deg, var(--amber) 0 25%, transparent 0 50%, var(--amber) 0 75%, transparent 0); border-radius: 50%; mask: radial-gradient(circle, transparent 48%, #000 50%); -webkit-mask: radial-gradient(circle, transparent 48%, #000 50%); }
+.swatch strong { color: var(--ink); display: block; font-weight: 600; }
+.lang img { border-radius: 16px; border: 1px solid var(--line); }
+
+/* ---------- add a machine */
+.add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+pre { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; overflow-x: auto; font: 13.5px/1.65 var(--mono); color: var(--ink-2); }
+pre .k { color: var(--blueprint); } pre .s { color: #f5c891; } pre .n { color: var(--amber); } pre .c { color: var(--ink-3); }
+.steps { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 12px; }
+.steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; color: var(--ink-2); }
+.steps li b { font: 500 13px var(--mono); color: var(--amber); padding-top: 3px; }
+
+/* ---------- numbers */
+.numbers { margin-top: 40px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.num { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; min-width: 0; }
+.num b { display: block; font: 800 clamp(34px, 4.2vw, 48px)/1 var(--display); font-stretch: 72%; color: var(--ink); font-variant-numeric: tabular-nums; }
+.num span { display: block; margin-top: 10px; font-size: 14.5px; color: var(--ink-2); }
+
+/* ---------- status + close */
+.status-grid { margin-top: 36px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.col { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; min-width: 0; }
+.col h3 { font-size: 15px; font-family: var(--mono); font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
+.col.done h3 { color: #6ee7a0; } .col.next h3 { color: var(--amber); } .col.later h3 { color: var(--blueprint); }
+.col ul { margin: 14px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 15px; display: grid; gap: 6px; }
+.close { text-align: left; border-top: 1px solid var(--line); }
+.close h2 { max-width: 18ch; }
+.close .lede { margin-top: 18px; max-width: 58ch; }
+.cta { margin-top: 28px; display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 8px; font: 600 15px var(--body); padding: 13px 20px; border-radius: 10px; text-decoration: none; }
+.btn.primary { background: var(--amber); color: #1b1006; }
+.btn.ghost { border: 1px solid var(--line); color: var(--ink); background: var(--panel); }
+footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono); font-size: 12.5px; }
+
+@media (max-width: 960px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .caps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shot.vr { grid-column: span 12; }
+  .shot.phone { grid-column: span 6; }
+}
+@media (max-width: 760px) {
+  .problem, .lang, .add, .status-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .flow, .caps { grid-template-columns: minmax(0, 1fr); }
+  .shot.phone { grid-column: span 12; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status i { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(74,222,128,0.04); } }
+}
+</style>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="mark">
+        <svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="23" rx="5" fill="none" stroke="#ff9f2e" stroke-width="2"/><path d="M7 18 L13 7 L19 18" fill="none" stroke="#e9eef4" stroke-width="2.2" stroke-linejoin="round"/><circle cx="13" cy="15" r="1.8" fill="#ff9f2e"/></svg>
+        Arture
+      </div>
+      <div class="status"><i></i>v0.2 · 4 machines · phone + Quest 3</div>
+    </div>
+    <h1>Point at the machine. <em>Ask.</em> See the answer on the part.</h1>
+    <p class="lede">Arture is a voice-first AR copilot for maintenance technicians. It recognises the machine from a printed marker, lays a digital twin over the real one, and answers spoken questions by lighting up the exact part, with the manual page it came from.</p>
+    <div class="scan">scan <b>arture:marker:ATR-CNC-LATHE-002</b> → CNC lathe, 13 parts, locked in ~3 s</div>
+    <div class="hero-shot"><img src="img/00_hero_vr_and_mobile.jpg" alt="Headset view of a CNC lathe with its tool turret highlighted in amber inside a see-through enclosure and an answer card, beside a phone showing an air compressor locked on with a drain-valve answer." width="3600" height="1700"></div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="wrap problem">
+      <div class="read">
+        <div class="eyebrow">The job today</div>
+        <h2 style="margin-top:14px">The knowledge is in a PDF. The technician is under the machine.</h2>
+      </div>
+      <ul>
+        <li><span>A</span><div><strong>Hands are busy, gloves are on.</strong><p>Scrolling a 200-page manual on a phone mid-repair means stopping the work.</p></div></li>
+        <li><span>B</span><div><strong>"Which one is the coupling guard?"</strong><p>Part names in a manual don't point at anything. New staff guess, experienced staff are interrupted.</p></div></li>
+        <li><span>C</span><div><strong>Procedures from memory.</strong><p>Steps get skipped, isolation gets assumed, and nothing records what was actually done.</p></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap">
+      <div class="eyebrow">How it works on the floor</div>
+      <h2 style="margin-top:14px;max-width:20ch">Four moves, no menus.</h2>
+      <ol class="flow">
+        <li><h3>Scan</h3><p>A 20 cm print on the machine carries its asset code: <code>arture:marker:ATR-AIRCOMP-003</code>. Any machine in the catalog loads itself.</p></li>
+        <li><h3>Lock</h3><p>Hold steady for about three seconds. The twin snaps onto the real machine, the phone vibrates, and slow tracking drift is corrected while the marker stays in view.</p></li>
+        <li><h3>Ask</h3><p>"What does the drain valve do?" The part lights up in place and the answer card cites its source: <code>Pump_Manual.pdf · Page 14</code>.</p></li>
+        <li><h3>Guide</h3><p>Procedures run step by step: the current part stays highlighted, arrows show the motion, notes and snapshots are logged for the record.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section style="padding-top:0" id="gallery">
+    <div class="wrap">
+      <div class="gallery-head">
+        <div>
+          <div class="eyebrow">In the headset and on the phone</div>
+          <h2 style="margin-top:14px">Rendered from the real app.</h2>
+        </div>
+        <div class="filters" role="group" aria-label="Filter shots">
+          <button type="button" id="f-all" data-f="all" aria-pressed="true">All</button>
+          <button type="button" id="f-vr" data-f="vr" aria-pressed="false">Quest 3</button>
+          <button type="button" id="f-phone" data-f="phone" aria-pressed="false">Phone</button>
+        </div>
+      </div>
+      <p style="margin-top:14px;max-width:70ch">Every overlay below comes from the same tool calls the voice assistant makes; nothing is painted on. Open any image for full resolution.</p>
+      <div class="shots">
+        <figure class="shot vr"><a href="img/01_vr_lathe_xray_answer.jpg" target="_blank" rel="noopener"><img src="img/01_vr_lathe_xray_answer.jpg" alt="CNC lathe in x-ray: enclosure turned to a blueprint ghost, tool turret in amber, answer card with manual citation." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · CNC lathe</span><h3>See inside the guard</h3><p>The enclosure turns into a blueprint ghost so the tool turret reads at a glance; the answer cites the operator manual page.</p></figcaption></figure>
+        <figure class="shot vr"><a href="img/02_vr_pump_water_path.jpg" target="_blank" rel="noopener"><img src="img/02_vr_pump_water_path.jpg" alt="Water pump on a stand with inlet, outlet and casing highlighted and labelled, a flow path between them, an answer card and a reference image panel." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · Water pump</span><h3>Explain a system, not a part</h3><p>Three parts, labels, a flow path and a reference view, composed from one question about the water path.</p></figcaption></figure>
+        <figure class="shot vr"><a href="img/03_vr_compressor_safety.jpg" target="_blank" rel="noopener"><img src="img/03_vr_compressor_safety.jpg" alt="Air compressor with a hot-surface sign on the cylinder heads, an electrical sign on the pressure switch and a warning card to depressurise first." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · Air compressor</span><h3>Hazards where they are</h3><p>Hot surface on the heads, electrical on the pressure switch, and the rule that comes first: depressurise.</p></figcaption></figure>
+        <figure class="shot vr"><a href="img/04_vr_conveyor_walkthrough.jpg" target="_blank" rel="noopener"><img src="img/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor with drums and idler rollers highlighted and tagged, chevrons marching along the belt from tail drum to drive drum." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · Belt conveyor</span><h3>Direction you can read</h3><p>Chevrons march along the belt from tail drum to drive drum. No arcs, no guessing which way it runs.</p></figcaption></figure>
+        <figure class="shot phone"><a href="img/05_mobile_scan_to_summon.jpg" target="_blank" rel="noopener"><img src="img/05_mobile_scan_to_summon.jpg" alt="Phone aimed at the marker on the lathe's front, a tracking reticle around it and a status pill saying Found CNC lathe, hold steady to lock." loading="lazy" width="1600" height="2800"></a>
+          <figcaption><span class="tag">Phone · Scan</span><h3>Found it, hold steady</h3><p>The marker identifies the machine; the pill shows lock progress.</p></figcaption></figure>
+        <figure class="shot phone"><a href="img/06_mobile_compressor_locked_answer.jpg" target="_blank" rel="noopener"><img src="img/06_mobile_compressor_locked_answer.jpg" alt="Phone showing the compressor locked on, the drain valve highlighted under the tank and an answer card at the bottom." loading="lazy" width="1600" height="2800"></a>
+          <figcaption><span class="tag">Phone · Ask</span><h3>Locked, then answered</h3><p>Green confirmation, then the drain valve and why it matters.</p></figcaption></figure>
+        <figure class="shot phone"><a href="img/07_mobile_pump_procedure_step.jpg" target="_blank" rel="noopener"><img src="img/07_mobile_pump_procedure_step.jpg" alt="Phone showing a procedure step card, Step 2 of 5 isolate the motor, with the motor highlighted and a tighten arrow." loading="lazy" width="1600" height="2800"></a>
+          <figcaption><span class="tag">Phone · Procedure</span><h3>Step 2 of 5</h3><p>The step stays pinned to the motor while questions come and go.</p></figcaption></figure>
+        <figure class="shot phone"><a href="img/08_mobile_conveyor_estop.jpg" target="_blank" rel="noopener"><img src="img/08_mobile_conveyor_estop.jpg" alt="Phone at the conveyor control box with a press-hand on the emergency stop and a warning card to test the E-stop." loading="lazy" width="1600" height="2800"></a>
+          <figcaption><span class="tag">Phone · Safety</span><h3>Test the E-stop</h3><p>A hand shows the action, the card gives the pass condition.</p></figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap">
+      <div class="eyebrow">What's in the box</div>
+      <h2 style="margin-top:14px;max-width:22ch">Built for the shop floor, not a demo stage.</h2>
+      <div class="caps">
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><rect x="12" y="4" width="10" height="17" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 16a10 10 0 0 0 20 0M17 26v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <h3>Realtime voice</h3><p>Talk while you work. Interrupt it, ask the next thing, say "note that". Push-to-talk when the floor is loud.</p><div class="spec">24 kHz PCM16 · direct or via audited relay</div></div>
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><path d="M8 4h13l6 6v20H8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 16h11M12 21h11M12 26h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <h3>Grounded answers</h3><p>Manuals and SOPs are searched on the device and answers name their source. Field notes become searchable immediately.</p><div class="spec">offline index · BM25 &lt; 0.5 ms · vectors &lt; 2 ms</div></div>
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 4l12 7v12l-12 7-12-7V11z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M5 11l12 7 12-7M17 18v12" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+          <h3>Spatial guidance</h3><p>Answer cards with leader lines, arrows for the motion, hazard signs, hands for the action, flow paths between parts.</p><div class="spec">never head-locked · text ≥ 13 dmm</div></div>
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><path d="M7 8h20M7 17h20M7 26h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="26" cy="26" r="3.2" fill="currentColor"/></svg>
+          <h3>Procedure mode</h3><p>Stored procedures run by voice. The current step's part stays lit, notes and photos are logged offline and uploaded later.</p><div class="spec">pinned step · POV snapshots · run log</div></div>
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><rect x="5" y="5" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="19" y="5" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="5" y="19" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M19 19h4v4h-4zM25 25h4v4h-4zM25 19h4M19 27v2" stroke="currentColor" stroke-width="2.2"/></svg>
+          <h3>Scan to summon</h3><p>One catalog lists every machine. Its marker, its name or "switch to the lathe" loads it; the last one comes back on launch.</p><div class="spec">QR · asset URL · alias · spoken name</div></div>
+        <div class="cap"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="10" width="20" height="13" rx="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="24" y="6" width="7" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+          <h3>Phone and headset</h3><p>ARCore phones lock by image tracking. Meta Quest 3 aligns with three touches on the same marker. One calibration serves both.</p><div class="spec">Unity 6 · ARCore · OpenXR</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap lang">
+      <div>
+        <div class="eyebrow">Visual language</div>
+        <h2 style="margin-top:14px">Amber is what to look at. Blue is everything else.</h2>
+        <div class="pair">
+          <div class="swatch"><i class="a"></i><div><strong>The part, in its real colours</strong><p>An amber outline and rim, so the worker recognises the same part on the real machine.</p></div></div>
+          <div class="swatch"><i class="b"></i><div><strong>The rest, as a blueprint ghost</strong><p>See-through with bright edges: inner parts show, the machine's shape still reads.</p></div></div>
+          <div class="swatch"><i class="c"></i><div><strong>Links that point</strong><p>A low path with rings on both ends and chevrons in the direction of travel.</p></div></div>
+        </div>
+      </div>
+      <img src="img/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor in the blueprint ghost style with amber drums and rollers and marching chevrons." loading="lazy" width="2560" height="1440">
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap add">
+      <div>
+        <div class="eyebrow">Scale to the next machine</div>
+        <h2 style="margin-top:14px">A new machine is a prefab and one entry.</h2>
+        <ol class="steps">
+          <li><b>1</b><span>Give the model a profile: asset code, type, each part's mesh.</span></li>
+          <li><b>2</b><span>Select it, choose <em>Add Selected Prefab To Catalog</em>. Marker, printable and calibration are generated.</span></li>
+          <li><b>3</b><span><em>Validate Catalog</em> summons it, lights every part and checks the marker lands within 2 mm and 0.1°.</span></li>
+          <li><b>4</b><span>Print, stick on the plate, scan. Voice, prompts and speech vocabulary follow by themselves.</span></li>
+        </ol>
+      </div>
+      <pre><span class="c">// Resources/MachineCatalog.json</span>
+{
+  <span class="k">"machineId"</span>: <span class="s">"ATR-CNC-LATHE-002"</span>,
+  <span class="k">"displayName"</span>: <span class="s">"CNC lathe"</span>,
+  <span class="k">"machineType"</span>: <span class="s">"CNC"</span>,
+  <span class="k">"prefab"</span>: <span class="s">"Machines/CncLathe"</span>,
+  <span class="k">"markerWidthMeters"</span>: <span class="n">0.2</span>,
+  <span class="k">"aliases"</span>: [<span class="s">"lathe"</span>, <span class="s">"turning centre"</span>],
+  <span class="k">"location"</span>: <span class="s">"Machine shop, cell 2"</span>
+}</pre>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap">
+      <div class="eyebrow">Where it stands</div>
+      <h2 style="margin-top:14px;max-width:20ch">Verified in the build, ready for a pilot.</h2>
+      <div class="numbers">
+        <div class="num"><b>4</b><span>machines in the catalog: pump, CNC lathe, air compressor, belt conveyor</span></div>
+        <div class="num"><b>53</b><span>named, highlightable parts with plain-language descriptions</span></div>
+        <div class="num"><b>84</b><span>automated tests passing, plus 19 machine and catalog runtime checks</span></div>
+        <div class="num"><b>2 mm</b><span>marker-to-model tolerance checked for every shipped machine</span></div>
+      </div>
+      <div class="status-grid">
+        <div class="col done"><h3>Done</h3><ul><li>Voice copilot with grounded answers</li><li>Spatial guidance on phone and Quest 3</li><li>Procedure mode with offline log</li><li>Scan-to-summon machine catalog</li><li>Android APK builds</li></ul></div>
+        <div class="col next"><h3>Next</h3><ul><li>On-site pilot with printed markers</li><li>Real CAD models for pilot machines</li><li>Measure time-to-answer on real jobs</li></ul></div>
+        <div class="col later"><h3>Later</h3><ul><li>Camera marker detection on Quest</li><li>Anchors that persist across sessions</li><li>Embedded web panels in the headset</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="close">
+    <div class="wrap">
+      <div class="eyebrow">The ask</div>
+      <h2 style="margin-top:14px">Start with one machine and one shift.</h2>
+      <p class="lede">Pick the machine your team asks the most questions about. We add its model and manuals, print the marker, and put Arture in the hands of the people who maintain it.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/th-efool/Arture-AR-6000.4.0f1" target="_blank" rel="noopener">See the code</a>
+        <a class="btn ghost" href="#gallery">Back to the shots</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">Arture · Unity 6 AR digital twin · All renders produced by the app's own tool code in a test scene.</div></footer>
+
+<script>
+(function () {
+  var buttons = document.querySelectorAll('.filters button');
+  var shots = document.querySelectorAll('.shot');
+  function apply(f) {
+    buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.f === f)); });
+    shots.forEach(function (s) { s.hidden = !(f === 'all' || s.classList.contains(f)); });
+  }
+  buttons.forEach(function (b) { b.addEventListener('click', function () { apply(b.dataset.f); }); });
+})();
+</script>
