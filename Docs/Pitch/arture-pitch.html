@@ -89,6 +89,10 @@ section { padding-block: clamp(64px, 10vw, 120px); }
 .shot h3 { font-size: 18px; }
 .shot p { font-size: 14.5px; }
 
+/* ---------- procedure sequence */
+.seq { margin-top: 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; counter-reset: seq; }
+.seq .shot figcaption .tag::before { counter-increment: seq; content: "0" counter(seq) "  ·  "; color: var(--amber); }
+
 /* ---------- capabilities */
 .caps { margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .cap { padding: 28px 26px 30px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
@@ -139,6 +143,7 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
 
 @media (max-width: 960px) {
   .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seq { grid-template-columns: minmax(0, 1fr); }
   .caps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shot.vr { grid-column: span 12; }
@@ -169,7 +174,7 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
     <h1>Point at the machine. <em>Ask.</em> See the answer on the part.</h1>
     <p class="lede">Arture is a voice-first AR copilot for maintenance technicians. It recognises the machine from a printed marker, lays a digital twin over the real one, and answers spoken questions by lighting up the exact part, with the manual page it came from.</p>
     <div class="scan">Scan the marker on the lathe. <b>It locks on in about 3 seconds.</b></div>
-    <div class="hero-shot"><img src="../Showcase/00_hero_vr_and_mobile.jpg" alt="Headset view of a CNC lathe with its tool turret highlighted in amber inside a see-through enclosure and an answer card, beside a phone showing an air compressor locked on with a drain-valve answer." width="3600" height="1700"></div>
+    <div class="hero-shot"><img src="../Showcase/00_hero_vr_and_mobile.jpg" alt="Headset view of a water pump mid-procedure: the procedure panel at step 3 of 6, the motor and casing glowing amber, a pinned step card, an answer card and an electrical hazard sign, beside a phone showing the same step pinned to the motor with a tighten arrow." width="3600" height="1700"></div>
   </div>
 </header>
 
@@ -201,6 +206,22 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
     </div>
   </section>
 
+  <section style="padding-top:0" id="procedures">
+    <div class="wrap">
+      <div class="eyebrow">Procedure mode</div>
+      <h2 style="margin-top:14px;max-width:22ch">Not just "what is this part". The whole job, step by step.</h2>
+      <p class="lede" style="margin-top:18px;max-width:62ch">Ask for a job and Arture proposes the plant's stored procedure. Start it and each step lights its part on the machine. Questions get answered on top of the step without losing your place. Snapshots and notes go into the run log, and the log syncs to the plant system when the device is back online.</p>
+      <div class="seq">
+        <figure class="shot"><a href="../Showcase/11_vr_lathe_procedure_prestart.jpg" target="_blank" rel="noopener"><img src="../Showcase/11_vr_lathe_procedure_prestart.jpg" alt="Headset view of a CNC lathe with a pre-start card for the daily start-up check on the left, the E-stop, chuck and turret tagged as steps 1 to 3, a press hand on the E-stop, a note on the last run, and a card asking before opening an outside web page." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Propose</span><h3>The stored procedure, ready to start</h3><p>Steps, estimate, source and operator on one card. The first parts are already marked on the lathe, the last run is one glance away, and outside links wait for a yes.</p></figcaption></figure>
+        <figure class="shot"><a href="../Showcase/09_vr_pump_procedure_running.jpg" target="_blank" rel="noopener"><img src="../Showcase/09_vr_pump_procedure_running.jpg" alt="Headset view of a water pump mid-procedure: the procedure panel on the left at step 3 of 6, the motor highlighted with a pinned step card, an answer card about where the seal sits with the casing and impeller glowing, and an electrical hazard sign on the terminal box." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Run</span><h3>Step 3 of 6, and a question on top</h3><p>The step stays lit on the motor. Ask where the seal sits and the casing and impeller light up beside it, with the hazard in place. Nothing replaces the step.</p></figcaption></figure>
+        <figure class="shot"><a href="../Showcase/12_vr_conveyor_procedure_summary.jpg" target="_blank" rel="noopener"><img src="../Showcase/12_vr_conveyor_procedure_summary.jpg" alt="Headset view of a belt conveyor with a run summary on the left: five of five steps done, logged snapshot thumbnails and synced to the plant system, the drums and tensioner tagged, chevrons along the belt, and a logged note on the tensioner." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Log</span><h3>A record of what was done</h3><p>Steps done, snapshots and notes are kept on the device and synced to the plant system. The fix stays marked on the machine where it was made.</p></figcaption></figure>
+      </div>
+    </div>
+  </section>
+
   <section style="padding-top:0" id="gallery">
     <div class="wrap">
       <div class="gallery-head">
@@ -214,8 +235,12 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
           <button type="button" id="f-phone" data-f="phone" aria-pressed="false">Phone</button>
         </div>
       </div>
-      <p style="margin-top:14px;max-width:70ch">Every overlay below comes from the same tool calls the voice assistant makes; nothing is painted on. Open any image for full resolution.</p>
+      <p style="margin-top:14px;max-width:70ch">Every card, panel and overlay below is drawn by the app's own UI code, driven by the same tool calls the voice assistant makes. Nothing is painted on afterwards. Open any image for full resolution.</p>
       <div class="shots">
+        <figure class="shot vr"><a href="../Showcase/10_vr_compressor_panels.jpg" target="_blank" rel="noopener"><img src="../Showcase/10_vr_compressor_panels.jpg" alt="Air compressor in the headset with four panels (a cited answer card on the pressure switch, a daily checks note, a photo panel of the switch, a web panel with a video walk-through) plus a compressed-air flow path, a hot-surface sign and a twist hand on the drain valve." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · Air compressor</span><h3>One question, every kind of panel</h3><p>A cited answer on the part, a checklist that stays, a photo of the real switch and a video walk-through that opens in the headset browser. The air path, the hot heads and the drain valve are marked on the machine.</p></figcaption></figure>
+        <figure class="shot vr"><a href="../Showcase/09_vr_pump_procedure_running.jpg" target="_blank" rel="noopener"><img src="../Showcase/09_vr_pump_procedure_running.jpg" alt="Water pump mid-procedure in the headset: procedure panel at step 3 of 6, the motor with its pinned step card, an answer card about the seal with casing and impeller glowing, and an electrical hazard sign." loading="lazy" width="2560" height="1440"></a>
+          <figcaption><span class="tag">Quest 3 · Procedure</span><h3>Work through the job</h3><p>The procedure panel, the pinned step, an answer on top and the hazard where it is, all live at once.</p></figcaption></figure>
         <figure class="shot vr"><a href="../Showcase/01_vr_lathe_xray_answer.jpg" target="_blank" rel="noopener"><img src="../Showcase/01_vr_lathe_xray_answer.jpg" alt="CNC lathe in x-ray: enclosure turned to a blueprint ghost, tool turret in amber, answer card with manual citation." loading="lazy" width="2560" height="1440"></a>
           <figcaption><span class="tag">Quest 3 · CNC lathe</span><h3>See inside the guard</h3><p>The enclosure turns into a blueprint ghost so the tool turret reads at a glance; the answer cites the operator manual page.</p></figcaption></figure>
         <figure class="shot vr"><a href="../Showcase/02_vr_pump_water_path.jpg" target="_blank" rel="noopener"><img src="../Showcase/02_vr_pump_water_path.jpg" alt="Water pump on a stand with inlet, outlet and casing highlighted and labelled, a flow path between them, an answer card and a reference image panel." loading="lazy" width="2560" height="1440"></a>
@@ -228,8 +253,8 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
           <figcaption><span class="tag">Phone · Scan</span><h3>Found it, hold steady</h3><p>The marker identifies the machine; the pill shows lock progress.</p></figcaption></figure>
         <figure class="shot phone"><a href="../Showcase/06_mobile_compressor_locked_answer.jpg" target="_blank" rel="noopener"><img src="../Showcase/06_mobile_compressor_locked_answer.jpg" alt="Phone showing the compressor locked on, the drain valve highlighted under the tank and an answer card at the bottom." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Ask</span><h3>Locked, then answered</h3><p>Green confirmation, then the drain valve and why it matters.</p></figcaption></figure>
-        <figure class="shot phone"><a href="../Showcase/07_mobile_pump_procedure_step.jpg" target="_blank" rel="noopener"><img src="../Showcase/07_mobile_pump_procedure_step.jpg" alt="Phone showing a procedure step card, Step 2 of 5 isolate the motor, with the motor highlighted and a tighten arrow." loading="lazy" width="1600" height="2800"></a>
-          <figcaption><span class="tag">Phone · Procedure</span><h3>Step 2 of 5</h3><p>The step stays pinned to the motor while questions come and go.</p></figcaption></figure>
+        <figure class="shot phone"><a href="../Showcase/07_mobile_pump_procedure_step.jpg" target="_blank" rel="noopener"><img src="../Showcase/07_mobile_pump_procedure_step.jpg" alt="Phone showing a procedure step card, Step 3 of 6 isolate the motor, with the motor highlighted and a tighten arrow." loading="lazy" width="1600" height="2800"></a>
+          <figcaption><span class="tag">Phone · Procedure</span><h3>Step 3 of 6</h3><p>The step stays pinned to the motor while questions come and go.</p></figcaption></figure>
         <figure class="shot phone"><a href="../Showcase/08_mobile_conveyor_estop.jpg" target="_blank" rel="noopener"><img src="../Showcase/08_mobile_conveyor_estop.jpg" alt="Phone at the conveyor control box with a press-hand on the emergency stop and a warning card to test the E-stop." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Safety</span><h3>Test the E-stop</h3><p>A hand shows the action, the card gives the pass condition.</p></figcaption></figure>
       </div>
@@ -333,7 +358,7 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
 <script>
 (function () {
   var buttons = document.querySelectorAll('.filters button');
-  var shots = document.querySelectorAll('.shot');
+  var shots = document.querySelectorAll('.shots .shot');
   function apply(f) {
     buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.f === f)); });
     shots.forEach(function (s) { s.hidden = !(f === 'all' || s.classList.contains(f)); });

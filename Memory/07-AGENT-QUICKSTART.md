@@ -21,14 +21,14 @@ Code map in one line each: `Assets/Arture/Spatial` (presentation), `Assets/Artur
 
 ## 2. Unity batch commands (Windows, Unity 6000.4.0f1)
 
-Set once: `$u = "C:\Program Files\Unity\Hub\Editor\6000.4.0f1\Editor\Unity.exe"; $p = "<repo root>"`.
+Set once: `$u = "D:\Program Files\Unity\6000.4.0f1\Editor\Unity.exe"; $p = "<repo root>"` (this machine installs editors under the Hub's secondary path `D:\Program Files\Unity`, not `C:\Program Files\Unity\Hub\Editor`). For long runs use `Start-Process -Wait -PassThru` in the background and read `.ExitCode`.
 
 | Need | Command (add `-logFile <scratch>\x.log`; then grep the log) |
 | :--- | :--- |
 | Compile check | `& $u -batchmode -quit -nographics -projectPath $p` then grep `error CS` |
 | All EditMode tests (~3 min) | `-batchmode -nographics -runTests -testPlatform EditMode -testResults <xml>` (no `-quit`); parse `//test-case[@result='Failed']` |
 | Machine validator (17+ checks) | `-batchmode -quit -nographics -executeMethod MachineInteractionValidator.RunFullValidation`; grep `[FAIL]` |
-| Marketing showcase renders (VR + phone mockups, `Docs/Showcase/*.jpg`, shot list `Docs/Showcase/SHOTLIST.md`) | `-batchmode -executeMethod Arture.Spatial.Editor.ArtureShowcaseHarness.RunBatch -shotsDir <repo>\Docs\Showcase` (GPU; uses an in-memory HDR/long-shadow copy of the URP asset and restores it; afterwards `git checkout -- ProjectSettings/QualitySettings.asset` if Unity re-serialized its format) |
+| Marketing showcase renders (VR + phone mockups, `Docs/Showcase/*.jpg`, shot list `Docs/Showcase/SHOTLIST.md`; also used by `Docs/Pitch/arture-pitch.html`) | `-batchmode -executeMethod Arture.Spatial.Editor.ArtureShowcaseHarness.RunBatch -shotsDir <repo>\Docs\Showcase` (GPU; uses an in-memory HDR/long-shadow copy of the URP asset and restores it; afterwards `git checkout -- ProjectSettings/QualitySettings.asset` if Unity re-serialized its format). Shots 09–12 drive the real `ProcedureHudSpatial` with a hand-built `ProcedureViewModel` (`ProcedurePanel()`): edit mode has no coroutines, so the panel is activated before `Render` and forced to alpha 1 (UiMotion tweens never run). |
 | Visual review PNGs | `-batchmode -executeMethod Arture.Spatial.Editor.SpatialSnapshotHarness.RunBatch -shotsDir <dir>` (**no** `-nographics`, needs a GPU) |
 | Marker + library + scene setup (all catalog machines) | `-batchmode -nographics -executeMethod Arture.Calibration.Editor.ArtureMarkerTool.SetupBatch` |
 | Machine catalog validator | `-batchmode -nographics -executeMethod Arture.Machines.Editor.MachineCatalogEditor.ValidateBatch`; grep `[FAIL]` (exits 1 on failure) |

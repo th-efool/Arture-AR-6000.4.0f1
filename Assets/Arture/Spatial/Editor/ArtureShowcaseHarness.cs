@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Arture.Calibration;
+using Arture.Procedures;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -106,12 +107,12 @@ namespace Arture.Spatial.Editor
             Texture2D hero = null, heroPhone = null;
 
             Load(s, "CncLathe", new Vector3(0f, 0f, 3.2f), 0f);
-            hero = Shot(s, dir, "01_vr_lathe_xray_answer", SpatialMedium.Headset, () => Eye(s, -20f, 2.2f, 1.65f, new Vector3(0.1f, 0.18f, 0f)), () =>
+            Shot(s, dir, "01_vr_lathe_xray_answer", SpatialMedium.Headset, () => Eye(s, -20f, 2.2f, 1.65f, new Vector3(0.1f, 0.18f, 0f)), () =>
                 s.Interaction.Machine_ShowAnswer(new JObject
                 {
                     ["component"] = "ToolTurret",
                     ["answer"] = "The turret indexes the next tool into the cut. Before each shift, check every tool clamp is tight and blow chips off the turret face.\n\nRetrieved references:\nLathe_Operator_Manual.pdf · Page 42"
-                }), keep: true);
+                }));
 
             Load(s, "WaterPump", new Vector3(0f, 0.72f, 3f), 200f, stand: true);
             Shot(s, dir, "02_vr_pump_water_path", SpatialMedium.Headset, () => Eye(s, -16f, 0.8f, 1.55f, new Vector3(0f, 0.16f, 0f)), () =>
@@ -149,6 +150,87 @@ namespace Arture.Spatial.Editor
                 SpatialTools.ShowSymbol(new JObject { ["symbol"] = "link", ["variant"] = "arrow", ["component"] = "TailDrum", ["to"] = "DriveDrum", ["label"] = "Belt travel" });
             });
 
+            // ---------------------------------------------------------------- VR: procedures + panel kinds
+            // 09: a procedure mid-run. Real ProcedureHudSpatial panel on the left, the pinned step on the motor, a
+            // hazard sign on the terminal box and a reference image, all placed by the live layout solver.
+            Load(s, "WaterPump", new Vector3(0f, 0.72f, 3f), 200f, stand: true);
+            GameObject hud = null;
+            // Gaze near eye level (panels live there); the machine sits in the lower half of the frame.
+            // Dense on purpose: procedure panel + pinned step + a question answered on top of it (x-ray group, drive
+            // link, labels) + hazard sign, all live at once.
+            hero = Shot(s, dir, "09_vr_pump_procedure_running", SpatialMedium.Headset, () => Eye(s, -14f, 0.95f, 1.6f, new Vector3(-0.38f, 0.38f, 0f)), () =>
+            {
+                hud = ProcedurePanel(SealProcedure(), new VoiceState { Connected = true, AgentSpeaking = true });
+                s.Interaction.SetPinnedFocus("ElectricMotor", "Step 3/6 · Isolate the motor", "Lock out the supply at the isolator and test for dead at the terminal box.", "warning", "right");
+                SpatialTools.ComposeAsync(new JObject
+                {
+                    ["highlight"] = new JArray("PumpCasing", "Impeller"),
+                    ["title"] = "Where the seal sits",
+                    ["answer"] = "Behind the impeller, inside the casing. The motor drives it through the coupling, so it stays locked out until step 6.",
+                    ["labels"] = new JArray("Casing", "Impeller"),
+                    ["keep_existing"] = true,
+                    ["items"] = new JArray(
+                        new JObject { ["type"] = "link", ["component"] = "ElectricMotor", ["to"] = "Impeller", ["variant"] = "arrow" },
+                        new JObject { ["type"] = "sign", ["variant"] = "electrical", ["component"] = "MotorTerminalBox" })
+                }).GetAwaiter().GetResult();
+            }, keep: true);
+            DestroyHud(ref hud);
+
+            // 10: one question, every panel kind: cited answer card, a kept checklist note, a reference image of the
+            // real part, and a web panel (opened in the device browser, with its own back/forward history).
+            Load(s, "AirCompressor", new Vector3(0f, 0f, 3.2f), 0f);
+            var switchStill = Still(s, s.Bounds.center + new Vector3(0.75f, 0.35f, -0.85f), s.Bounds.center + new Vector3(0f, 0.15f, 0f), 1280, 800);
+            Shot(s, dir, "10_vr_compressor_panels", SpatialMedium.Headset, () => Eye(s, -14f, 2.4f, 1.65f, new Vector3(0.15f, 0.7f, 0f)), () =>
+            {
+                s.Interaction.Machine_ShowAnswer(new JObject
+                {
+                    ["component"] = "PressureSwitch",
+                    ["answer"] = "The pressure switch starts the motor at 6 bar and stops it at 8 bar. If it short-cycles, check the unloader valve before touching the setpoints.\n\nRetrieved references:\nCompressor_Service_Manual.pdf · Page 23"
+                });
+                SpatialTools.ShowText(new JObject { ["title"] = "Daily checks", ["text"] = "1. Drain the receiver tank\n2. Check the oil sight glass\n3. Listen for leaks at the fittings", ["type"] = "info", ["placement"] = "reading", ["keep"] = true });
+                var media = SpatialPresenter.Instance.ShowMedia(new MediaSpec { Channel = SpatialChannels.Media, Caption = "Pressure switch · as installed", Items = { new MediaItem { Url = "local://sample" } } });
+                if (media != null && switchStill != null) media.ShowTexture(switchStill, "Digital twin · ATR-AIRCOMP-003");
+                SpatialTools.OpenWeb(new JObject { ["youtube_search"] = "air compressor pressure switch adjustment", ["title"] = "Pressure switch adjustment", ["reason"] = "Video walk-through of setting cut-in and cut-out pressure." });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "link", ["variant"] = "flow", ["component"] = "CompressorPump", ["to"] = "ReceiverTank", ["label"] = "Compressed air" });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "sign", ["variant"] = "hot", ["component"] = "CylinderHead" });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "hand", ["variant"] = "twist", ["component"] = "DrainValve" });
+            });
+            if (switchStill != null) UnityEngine.Object.DestroyImmediate(switchStill);
+
+            // 11: the assistant proposes a stored procedure (pre-start card) and asks before opening an outside page.
+            Load(s, "CncLathe", new Vector3(0f, 0f, 3.2f), 0f);
+            Shot(s, dir, "11_vr_lathe_procedure_prestart", SpatialMedium.Headset, () => Eye(s, -6f, 2.5f, 1.65f, new Vector3(-0.35f, 0.5f, 0f)), () =>
+            {
+                hud = ProcedurePanel(LatheStartup(), new VoiceState { Connected = true, AgentSpeaking = true });
+                s.Interaction.Machine_Highlight(new JObject
+                {
+                    ["components"] = new JArray("EmergencyStop", "Chuck", "ToolTurret"),
+                    ["labels"] = new JArray("Step 1 · E-stop", "Step 2 · Chuck", "Step 3 · Turret"),
+                    ["tags"] = true
+                });
+                SpatialTools.OpenWeb(new JObject { ["url"] = "https://www.machinerylubrication.com/Read/29115/way-oil-selection", ["reason"] = "Article on choosing way oil for the lathe slideways (step 5)." });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "hand", ["variant"] = "press", ["component"] = "EmergencyStop" });
+                SpatialTools.ShowText(new JObject { ["title"] = "Last run", ["text"] = "Fri 18:02 · all 7 steps passed · coolant topped up 2 L", ["type"] = "info", ["placement"] = "side" });
+            });
+            DestroyHud(ref hud);
+
+            // 12: the run is done: summary with the logged POV snapshots, synced to the plant system.
+            Load(s, "BeltConveyor", new Vector3(0f, 0f, 3.4f), 0f);
+            var snaps = ConveyorSnapshots(s);
+            Shot(s, dir, "12_vr_conveyor_procedure_summary", SpatialMedium.Headset, () => Eye(s, 24f, 2.4f, 1.62f, new Vector3(-0.9f, 0.6f, 0f)), () =>
+            {
+                hud = ProcedurePanel(ConveyorSummary(snaps), new VoiceState { Connected = true });
+                s.Interaction.Machine_Highlight(new JObject
+                {
+                    ["components"] = new JArray("TailDrum", "BeltTensioner", "DriveDrum"),
+                    ["labels"] = new JArray("Tail drum", "Tensioner · adjusted", "Drive drum"),
+                    ["tags"] = true
+                });
+                SpatialTools.ShowSymbol(new JObject { ["symbol"] = "link", ["variant"] = "arrow", ["component"] = "TailDrum", ["to"] = "DriveDrum", ["label"] = "Belt travel" });
+                SpatialTools.ShowText(new JObject { ["title"] = "Logged", ["text"] = "Belt ran 4 mm left of centre at the tail drum. Tensioner adjusted half a turn; tracking now central.", ["type"] = "info", ["component"] = "BeltTensioner" });
+            });
+            DestroyHud(ref hud);
+
             // ---------------------------------------------------------------- Mobile
             Load(s, "CncLathe", new Vector3(0f, 0f, 3.2f), 0f);
             var reticle = MarkerOnPlate(s, "ATR-CNC-LATHE-002", reticle: true);
@@ -158,7 +240,7 @@ namespace Arture.Spatial.Editor
 
             Load(s, "AirCompressor", new Vector3(0f, 0f, 3.2f), 0f);
             MarkerOnPlate(s, "ATR-AIRCOMP-003", reticle: false);
-            heroPhone = Shot(s, dir, "06_mobile_compressor_locked_answer", SpatialMedium.PhoneAR, () => Phone(s, new Vector3(0.55f, 1.25f, 2.05f), new Vector3(0.05f, 0.5f, 3.2f)), () =>
+            Shot(s, dir, "06_mobile_compressor_locked_answer", SpatialMedium.PhoneAR, () => Phone(s, new Vector3(0.55f, 1.25f, 2.05f), new Vector3(0.05f, 0.5f, 3.2f)), () =>
             {
                 s.Interaction.Machine_ShowAnswer(new JObject
                 {
@@ -166,19 +248,19 @@ namespace Arture.Spatial.Editor
                     ["answer"] = "Open the drain valve daily with the tank at low pressure to blow out condensed water. Water left in the tank rusts it from the inside."
                 });
                 Hud(s, AlignmentStatusHud.Mode.Confirm, "Air compressor");
-            }, phone: true, keep: true);
+            }, phone: true);
 
             Load(s, "WaterPump", new Vector3(0f, 0.72f, 3f), 200f, stand: true);
-            Shot(s, dir, "07_mobile_pump_procedure_step", SpatialMedium.PhoneAR, () =>
+            heroPhone = Shot(s, dir, "07_mobile_pump_procedure_step", SpatialMedium.PhoneAR, () =>
             {
                 Vector3 c = s.Bounds.center;
                 Phone(s, c + new Vector3(0.35f, 0.45f, -1.15f), c + new Vector3(0f, -0.02f, 0f));
             }, () =>
             {
-                s.Interaction.SetPinnedFocus("ElectricMotor", "Step 2/5 · Isolate the motor", "Switch off and lock out the supply before opening the terminal box.", "warning", "right");
+                s.Interaction.SetPinnedFocus("ElectricMotor", "Step 3/6 · Isolate the motor", "Lock out the supply at the isolator and test for dead at the terminal box.", "warning", "right");
                 SpatialTools.ShowSymbol(new JObject { ["symbol"] = "arrow", ["variant"] = "tighten", ["component"] = "CouplingGuard", ["label"] = "Tighten" });
                 Hud(s, AlignmentStatusHud.Mode.Aligned, "Demo water pump");
-            }, phone: true);
+            }, phone: true, keep: true);
 
             Load(s, "BeltConveyor", new Vector3(0f, 0f, 3.4f), 0f);
             Shot(s, dir, "08_mobile_conveyor_estop", SpatialMedium.PhoneAR, () => Phone(s, new Vector3(0.35f, 1.3f, 1.95f), new Vector3(0.82f, 0.62f, 3.0f)), () =>
@@ -301,7 +383,7 @@ namespace Arture.Spatial.Editor
             s.Volume.isGlobal = true;
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.ACES);
-            var bloom = profile.Add<Bloom>(true); bloom.threshold.Override(1.0f); bloom.intensity.Override(0.75f); bloom.scatter.Override(0.7f); bloom.tint.Override(new Color(1f, 0.92f, 0.85f));
+            var bloom = profile.Add<Bloom>(true); bloom.threshold.Override(0.9f); bloom.intensity.Override(1.05f); bloom.scatter.Override(0.72f); bloom.tint.Override(new Color(1f, 0.92f, 0.85f));
             s.Vignette = profile.Add<Vignette>(true); s.Vignette.intensity.Override(0.3f); s.Vignette.smoothness.Override(0.45f);
             var color = profile.Add<ColorAdjustments>(true); color.postExposure.Override(0.45f); color.contrast.Override(18f); color.saturation.Override(10f);
             var split = profile.Add<SplitToning>(true); split.shadows.Override(new Color(0.36f, 0.45f, 0.6f)); split.highlights.Override(new Color(0.66f, 0.55f, 0.42f)); split.balance.Override(-10f);
@@ -367,6 +449,127 @@ namespace Arture.Spatial.Editor
             var go = new GameObject("ShowcaseHud");
             go.AddComponent<AlignmentStatusHud>().RenderPreview(s.Camera, mode, machine, progress);
             Canvas.ForceUpdateCanvases();
+        }
+
+        // ------------------------------------------------------------------ procedure panel
+
+        /// <summary>
+        /// The real VR procedure panel (<see cref="ProcedureHudSpatial"/>) rendering a hand-built view model. Edit mode
+        /// has no coroutines, so the panel is activated before Render (skips the fade-in tween) and shown at full alpha.
+        /// </summary>
+        private static GameObject ProcedurePanel(ProcedureViewModel vm, VoiceState voice)
+        {
+            var root = new GameObject("ShowcaseProcedureHud");
+            var view = new ProcedureHudSpatial(root.transform, new ProcedureViewActions());
+            var panel = root.transform.Find("Procedure Panel (Spatial)");
+            if (panel == null) { Debug.LogWarning("[Showcase] procedure panel not found"); return root; }
+            panel.gameObject.SetActive(true);
+            view.Render(vm);
+            view.Tick(voice, vm);
+            foreach (var group in panel.GetComponentsInChildren<CanvasGroup>(false)) group.alpha = 1f;
+            Canvas.ForceUpdateCanvases();
+            foreach (var rt in panel.GetComponentsInChildren<RectTransform>(false)) UnityEngine.UI.LayoutRebuilder.MarkLayoutForRebuild(rt);
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)panel);
+            Canvas.ForceUpdateCanvases();
+            panel.GetComponent<SpatialFollower>()?.SnapToView();
+            return root;
+        }
+
+        private static void DestroyHud(ref GameObject hud)
+        {
+            if (hud != null) UnityEngine.Object.DestroyImmediate(hud);
+            hud = null;
+        }
+
+        private static StepViewModel Step(int i, string title, string instruction, string component, StepStatus status, StepVisual visual = StepVisual.Info, string caution = null) =>
+            new StepViewModel { Index = i, Title = title, Instruction = instruction, Component = component, Status = status, Visual = visual, Caution = caution };
+
+        private static ProcedureViewModel SealProcedure()
+        {
+            var vm = new ProcedureViewModel
+            {
+                State = ProcedureState.Running, RunId = "showcase-seal", Title = "Replace the mechanical seal",
+                Estimate = "35–45 min", Difficulty = "Intermediate", KnowledgeSource = "Pump_Manual.pdf",
+                Current = 2, Logging = true, DurationText = "12:48", Snapshots = 2, OperatorName = "Technician"
+            };
+            vm.Steps.Add(Step(0, "Close both flange valves", "Close the suction and discharge valves fully.", "SuctionFlange", StepStatus.Done));
+            vm.Steps.Add(Step(1, "Drain the casing", "Open the drain plug and let the casing empty.", "PumpCasing", StepStatus.Done));
+            vm.Steps.Add(Step(2, "Isolate the motor", "Lock out the supply at the isolator, then test for dead at the terminal box.", "ElectricMotor", StepStatus.Active, StepVisual.Warning, "Lock out at the isolator, not the start button."));
+            vm.Steps.Add(Step(3, "Remove the coupling guard", "Undo the four guard bolts.", "CouplingGuard", StepStatus.Pending));
+            vm.Steps.Add(Step(4, "Withdraw the impeller", "Unscrew the impeller nut and pull the impeller off the shaft.", "Impeller", StepStatus.Pending));
+            vm.Steps.Add(Step(5, "Fit the new seal", "Fit the seal, refit the impeller and guard, then open the valves.", "PumpCasing", StepStatus.Pending));
+            return Finish(vm);
+        }
+
+        private static ProcedureViewModel LatheStartup()
+        {
+            var vm = new ProcedureViewModel
+            {
+                State = ProcedureState.Proposed, RunId = "showcase-lathe", Title = "Daily lathe start-up check",
+                Estimate = "8–10 min", Difficulty = "Beginner", KnowledgeSource = "Arture standard procedure library",
+                Current = 0, Logging = true, OperatorName = "Shift technician", OperatorSubtitle = "Machine shop · cell 2", StartedText = "Mon 07:58"
+            };
+            vm.OperatorInitials = "ST";
+            vm.Steps.Add(Step(0, "Test the emergency stop", "Press the E-stop; the spindle must not start.", "EmergencyStop", StepStatus.Pending));
+            vm.Steps.Add(Step(1, "Check the chuck jaws", "Look for chips and cracks; check the jaws grip evenly.", "Chuck", StepStatus.Pending));
+            vm.Steps.Add(Step(2, "Check the tool clamps", "Every tool in the turret is clamped tight.", "ToolTurret", StepStatus.Pending));
+            vm.Steps.Add(Step(3, "Check coolant level", "Top up to the mark on the tank.", "CoolantTank", StepStatus.Pending));
+            vm.Steps.Add(Step(4, "Oil the slideways", "Run the way-oil pump until oil shows on both ways.", "Carriage", StepStatus.Pending));
+            vm.Steps.Add(Step(5, "Close the safety door", "The door interlock must click.", "SafetyDoor", StepStatus.Pending));
+            vm.Steps.Add(Step(6, "Warm up the spindle", "Run the warm-up program for 5 minutes.", "Headstock", StepStatus.Pending));
+            return Finish(vm);
+        }
+
+        private static ProcedureViewModel ConveyorSummary(List<string> snapshots)
+        {
+            var vm = new ProcedureViewModel
+            {
+                State = ProcedureState.Summary, RunId = "showcase-conveyor", Title = "Shift-start conveyor check",
+                Estimate = "5–8 min", Difficulty = "Beginner", KnowledgeSource = "Arture standard procedure library",
+                Current = 4, Outcome = ProcedureOutcome.Completed, DurationText = "6:12", Snapshots = snapshots.Count,
+                Notes = 1, UploadState = "uploaded", OperatorName = "Technician"
+            };
+            vm.Steps.Add(Step(0, "Test the emergency stop", "", "EmergencyStop", StepStatus.Done));
+            vm.Steps.Add(Step(1, "Check belt tracking", "", "TailDrum", StepStatus.Done));
+            vm.Steps.Add(Step(2, "Check belt tension", "", "BeltTensioner", StepStatus.Done));
+            vm.Steps.Add(Step(3, "Inspect idler rollers", "", "IdlerRollers", StepStatus.Done));
+            vm.Steps.Add(Step(4, "Check the guards", "", "SideGuards", StepStatus.Done));
+            vm.RecentSnapshotPaths.AddRange(snapshots);
+            return Finish(vm);
+        }
+
+        private static ProcedureViewModel Finish(ProcedureViewModel vm)
+        {
+            vm.StepCount = vm.Steps.Count;
+            vm.CurrentStep = vm.Current >= 0 && vm.Current < vm.Steps.Count ? vm.Steps[vm.Current] : null;
+            foreach (var st in vm.Steps) if (st.Status == StepStatus.Done) vm.Done++;
+            vm.Progress = vm.StepCount > 0 ? (float)vm.Done / vm.StepCount : 0f;
+            if (string.IsNullOrEmpty(vm.OperatorInitials)) vm.OperatorInitials = "T";
+            return vm;
+        }
+
+        /// <summary>Three "POV snapshots" of the conveyor (renders of the twin) written as JPGs for the summary thumbnails.</summary>
+        private static List<string> ConveyorSnapshots(Stage s)
+        {
+            string snapDir = Path.GetFullPath("Temp/ShowcaseSnaps");
+            Directory.CreateDirectory(snapDir);
+            var c = s.Bounds.center;
+            var views = new[]
+            {
+                (c + new Vector3(1.6f, 0.4f, -1.2f), c + new Vector3(0.9f, -0.1f, -0.2f)),
+                (c + new Vector3(-1.9f, 0.5f, -1.0f), c + new Vector3(-1.2f, 0f, 0f)),
+                (c + new Vector3(0.2f, 0.9f, -1.6f), c),
+            };
+            var paths = new List<string>();
+            for (int i = 0; i < views.Length; i++)
+            {
+                var tex = Still(s, views[i].Item1, views[i].Item2, 640, 480);
+                string path = Path.Combine(snapDir, $"snap_{i}.jpg");
+                File.WriteAllBytes(path, tex.EncodeToJPG(85));
+                UnityEngine.Object.DestroyImmediate(tex);
+                paths.Add(path);
+            }
+            return paths;
         }
 
         // ------------------------------------------------------------------ cameras
