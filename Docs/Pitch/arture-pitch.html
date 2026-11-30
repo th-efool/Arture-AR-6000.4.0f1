@@ -78,6 +78,7 @@ section { padding-block: clamp(64px, 10vw, 120px); }
 .filters button[aria-pressed="true"] { background: var(--amber); color: #1b1006; }
 .shots { margin-top: 32px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
 .shot { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+.shot[hidden] { display: none; }
 .shot.vr { grid-column: span 6; }
 .shot.phone { grid-column: span 3; }
 .shot a { display: block; background: #070a0e; }
@@ -167,8 +168,8 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
     </div>
     <h1>Point at the machine. <em>Ask.</em> See the answer on the part.</h1>
     <p class="lede">Arture is a voice-first AR copilot for maintenance technicians. It recognises the machine from a printed marker, lays a digital twin over the real one, and answers spoken questions by lighting up the exact part, with the manual page it came from.</p>
-    <div class="scan">scan <b>arture:marker:ATR-CNC-LATHE-002</b> → CNC lathe, 13 parts, locked in ~3 s</div>
-    <div class="hero-shot"><img src="img/00_hero_vr_and_mobile.jpg" alt="Headset view of a CNC lathe with its tool turret highlighted in amber inside a see-through enclosure and an answer card, beside a phone showing an air compressor locked on with a drain-valve answer." width="3600" height="1700"></div>
+    <div class="scan">Scan the marker on the lathe. <b>It locks on in about 3 seconds.</b></div>
+    <div class="hero-shot"><img src="../Showcase/00_hero_vr_and_mobile.jpg" alt="Headset view of a CNC lathe with its tool turret highlighted in amber inside a see-through enclosure and an answer card, beside a phone showing an air compressor locked on with a drain-valve answer." width="3600" height="1700"></div>
   </div>
 </header>
 
@@ -215,21 +216,21 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
       </div>
       <p style="margin-top:14px;max-width:70ch">Every overlay below comes from the same tool calls the voice assistant makes; nothing is painted on. Open any image for full resolution.</p>
       <div class="shots">
-        <figure class="shot vr"><a href="img/01_vr_lathe_xray_answer.jpg" target="_blank" rel="noopener"><img src="img/01_vr_lathe_xray_answer.jpg" alt="CNC lathe in x-ray: enclosure turned to a blueprint ghost, tool turret in amber, answer card with manual citation." loading="lazy" width="2560" height="1440"></a>
+        <figure class="shot vr"><a href="../Showcase/01_vr_lathe_xray_answer.jpg" target="_blank" rel="noopener"><img src="../Showcase/01_vr_lathe_xray_answer.jpg" alt="CNC lathe in x-ray: enclosure turned to a blueprint ghost, tool turret in amber, answer card with manual citation." loading="lazy" width="2560" height="1440"></a>
           <figcaption><span class="tag">Quest 3 · CNC lathe</span><h3>See inside the guard</h3><p>The enclosure turns into a blueprint ghost so the tool turret reads at a glance; the answer cites the operator manual page.</p></figcaption></figure>
-        <figure class="shot vr"><a href="img/02_vr_pump_water_path.jpg" target="_blank" rel="noopener"><img src="img/02_vr_pump_water_path.jpg" alt="Water pump on a stand with inlet, outlet and casing highlighted and labelled, a flow path between them, an answer card and a reference image panel." loading="lazy" width="2560" height="1440"></a>
+        <figure class="shot vr"><a href="../Showcase/02_vr_pump_water_path.jpg" target="_blank" rel="noopener"><img src="../Showcase/02_vr_pump_water_path.jpg" alt="Water pump on a stand with inlet, outlet and casing highlighted and labelled, a flow path between them, an answer card and a reference image panel." loading="lazy" width="2560" height="1440"></a>
           <figcaption><span class="tag">Quest 3 · Water pump</span><h3>Explain a system, not a part</h3><p>Three parts, labels, a flow path and a reference view, composed from one question about the water path.</p></figcaption></figure>
-        <figure class="shot vr"><a href="img/03_vr_compressor_safety.jpg" target="_blank" rel="noopener"><img src="img/03_vr_compressor_safety.jpg" alt="Air compressor with a hot-surface sign on the cylinder heads, an electrical sign on the pressure switch and a warning card to depressurise first." loading="lazy" width="2560" height="1440"></a>
+        <figure class="shot vr"><a href="../Showcase/03_vr_compressor_safety.jpg" target="_blank" rel="noopener"><img src="../Showcase/03_vr_compressor_safety.jpg" alt="Air compressor with a hot-surface sign on the cylinder heads, an electrical sign on the pressure switch and a warning card to depressurise first." loading="lazy" width="2560" height="1440"></a>
           <figcaption><span class="tag">Quest 3 · Air compressor</span><h3>Hazards where they are</h3><p>Hot surface on the heads, electrical on the pressure switch, and the rule that comes first: depressurise.</p></figcaption></figure>
-        <figure class="shot vr"><a href="img/04_vr_conveyor_walkthrough.jpg" target="_blank" rel="noopener"><img src="img/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor with drums and idler rollers highlighted and tagged, chevrons marching along the belt from tail drum to drive drum." loading="lazy" width="2560" height="1440"></a>
+        <figure class="shot vr"><a href="../Showcase/04_vr_conveyor_walkthrough.jpg" target="_blank" rel="noopener"><img src="../Showcase/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor with drums and idler rollers highlighted and tagged, chevrons marching along the belt from tail drum to drive drum." loading="lazy" width="2560" height="1440"></a>
           <figcaption><span class="tag">Quest 3 · Belt conveyor</span><h3>Direction you can read</h3><p>Chevrons march along the belt from tail drum to drive drum. No arcs, no guessing which way it runs.</p></figcaption></figure>
-        <figure class="shot phone"><a href="img/05_mobile_scan_to_summon.jpg" target="_blank" rel="noopener"><img src="img/05_mobile_scan_to_summon.jpg" alt="Phone aimed at the marker on the lathe's front, a tracking reticle around it and a status pill saying Found CNC lathe, hold steady to lock." loading="lazy" width="1600" height="2800"></a>
+        <figure class="shot phone"><a href="../Showcase/05_mobile_scan_to_summon.jpg" target="_blank" rel="noopener"><img src="../Showcase/05_mobile_scan_to_summon.jpg" alt="Phone aimed at the marker on the lathe's front, a tracking reticle around it and a status pill saying Found CNC lathe, hold steady to lock." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Scan</span><h3>Found it, hold steady</h3><p>The marker identifies the machine; the pill shows lock progress.</p></figcaption></figure>
-        <figure class="shot phone"><a href="img/06_mobile_compressor_locked_answer.jpg" target="_blank" rel="noopener"><img src="img/06_mobile_compressor_locked_answer.jpg" alt="Phone showing the compressor locked on, the drain valve highlighted under the tank and an answer card at the bottom." loading="lazy" width="1600" height="2800"></a>
+        <figure class="shot phone"><a href="../Showcase/06_mobile_compressor_locked_answer.jpg" target="_blank" rel="noopener"><img src="../Showcase/06_mobile_compressor_locked_answer.jpg" alt="Phone showing the compressor locked on, the drain valve highlighted under the tank and an answer card at the bottom." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Ask</span><h3>Locked, then answered</h3><p>Green confirmation, then the drain valve and why it matters.</p></figcaption></figure>
-        <figure class="shot phone"><a href="img/07_mobile_pump_procedure_step.jpg" target="_blank" rel="noopener"><img src="img/07_mobile_pump_procedure_step.jpg" alt="Phone showing a procedure step card, Step 2 of 5 isolate the motor, with the motor highlighted and a tighten arrow." loading="lazy" width="1600" height="2800"></a>
+        <figure class="shot phone"><a href="../Showcase/07_mobile_pump_procedure_step.jpg" target="_blank" rel="noopener"><img src="../Showcase/07_mobile_pump_procedure_step.jpg" alt="Phone showing a procedure step card, Step 2 of 5 isolate the motor, with the motor highlighted and a tighten arrow." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Procedure</span><h3>Step 2 of 5</h3><p>The step stays pinned to the motor while questions come and go.</p></figcaption></figure>
-        <figure class="shot phone"><a href="img/08_mobile_conveyor_estop.jpg" target="_blank" rel="noopener"><img src="img/08_mobile_conveyor_estop.jpg" alt="Phone at the conveyor control box with a press-hand on the emergency stop and a warning card to test the E-stop." loading="lazy" width="1600" height="2800"></a>
+        <figure class="shot phone"><a href="../Showcase/08_mobile_conveyor_estop.jpg" target="_blank" rel="noopener"><img src="../Showcase/08_mobile_conveyor_estop.jpg" alt="Phone at the conveyor control box with a press-hand on the emergency stop and a warning card to test the E-stop." loading="lazy" width="1600" height="2800"></a>
           <figcaption><span class="tag">Phone · Safety</span><h3>Test the E-stop</h3><p>A hand shows the action, the card gives the pass condition.</p></figcaption></figure>
       </div>
     </div>
@@ -267,7 +268,7 @@ footer { padding-block: 28px 48px; color: var(--ink-3); font-family: var(--mono)
           <div class="swatch"><i class="c"></i><div><strong>Links that point</strong><p>A low path with rings on both ends and chevrons in the direction of travel.</p></div></div>
         </div>
       </div>
-      <img src="img/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor in the blueprint ghost style with amber drums and rollers and marching chevrons." loading="lazy" width="2560" height="1440">
+      <img src="../Showcase/04_vr_conveyor_walkthrough.jpg" alt="Belt conveyor in the blueprint ghost style with amber drums and rollers and marching chevrons." loading="lazy" width="2560" height="1440">
     </div>
   </section>
 
